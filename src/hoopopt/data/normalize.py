@@ -15,21 +15,32 @@ def add_strata(df: pl.DataFrame, *, period_end_s: int = 3) -> pl.DataFrame:
 
 
 def filter_valid(df: pl.DataFrame, court: Court) -> tuple[pl.DataFrame, dict[str, int]]:
-    """Drop rows with missing or off-court coordinates; return the kept rows and counts."""
+    """Drop rows with missing or off-court coordinates or no period clock.
+
+    Returns the kept rows and a count per reason. The reasons are exclusive, checked in the
+    order missing_coordinates, out_of_bounds, missing_period_clock, and every key is always
+    present (0 when no row failed it).
+    """
     x = df["x_ft"].to_numpy()
     y = df["y_ft"].to_numpy()
     missing = np.isnan(x) | np.isnan(y)
     with np.errstate(invalid="ignore"):
         oob = ~missing & ~in_bounds(court, x, y)
     no_clock = ~(missing | oob) & df["period_seconds_left"].is_null().to_numpy()
-    reasons = {"missing_coordinates": int(missing.sum()), "out_of_bounds": int(oob.sum())}
-    if no_clock.any():
-        reasons["missing_period_clock"] = int(no_clock.sum())
+    reasons = {
+        "missing_coordinates": int(missing.sum()),
+        "out_of_bounds": int(oob.sum()),
+        "missing_period_clock": int(no_clock.sum()),
+    }
     return df.filter(pl.Series(~(missing | oob | no_clock))), reasons
 
 
 def to_shot_arrays(df: pl.DataFrame) -> ShotArrays:
-    """Convert a stratified, validated frame to :class:`ShotArrays`."""
+    """Convert a stratified, validated frame to :class:`ShotArrays`.
+
+    ``game`` and ``shooter`` are dense codes for this call only; ``game_id`` and
+    ``shooter_id`` carry the canonical string IDs for joins across calls.
+    """
     if "period_end" not in df.columns:
         raise ValueError("period_end column missing; call add_strata first")
     for col in (
@@ -54,7 +65,9 @@ def to_shot_arrays(df: pl.DataFrame) -> ShotArrays:
         y_ft=df["y_ft"].to_numpy().astype(np.float64),
         made=df["made"].to_numpy().astype(np.bool_),
         game=codes["game"].to_numpy().astype(np.int64),
+        game_id=df["game_id"].to_numpy().astype(np.str_),
         shooter=codes["shooter"].to_numpy().astype(np.int64),
+        shooter_id=df["shooter_id"].to_numpy().astype(np.str_),
         shooter_name=df["shooter_name"].to_numpy().astype(np.str_),
         season=df["season"].to_numpy().astype(np.str_),
         period_end=df["period_end"].to_numpy().astype(np.bool_),

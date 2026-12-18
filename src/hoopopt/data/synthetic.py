@@ -71,7 +71,8 @@ def synthetic_shots(
     ``skill_sd`` adds a per-shooter logit offset. ``deep_selection`` makes better
     shooters take more shots beyond ``deep_ft`` (weights softmax(deep_selection * skill)),
     which biases the raw deep make rate above the curve. ``game_sd`` adds a per-game
-    logit offset.
+    logit offset. Shooter and game IDs have the form ``synthetic:shooter0007`` and
+    ``synthetic:game00042`` so they can never collide with a real ``nba:`` ID.
     """
     rng = np.random.default_rng(seed)
     n = n_games * shots_per_game
@@ -97,12 +98,16 @@ def synthetic_shots(
     period_end = rng.random(n) < period_end_share
 
     names = np.array([f"S{i:03d}" for i in range(n_shooters)], dtype=np.str_)
+    shooter_ids = np.array([f"synthetic:shooter{i:04d}" for i in range(n_shooters)], dtype=np.str_)
+    game_ids = np.array([f"synthetic:game{i:05d}" for i in range(n_games)], dtype=np.str_)
     return ShotArrays(
         x_ft=x,
         y_ft=y,
         made=made,
         game=game,
+        game_id=game_ids[game],
         shooter=shooter.astype(np.int64),
+        shooter_id=shooter_ids[shooter],
         shooter_name=names[shooter],
         season=np.full(n, "synthetic"),
         period_end=period_end,

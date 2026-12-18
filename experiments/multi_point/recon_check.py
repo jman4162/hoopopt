@@ -54,8 +54,8 @@ def _season_summary(shots: ShotArrays) -> dict[str, Any]:
         makes = int(shots.made[sel].sum())
         out[band] = [n, 100.0 * makes / n if n else None]
     sel = normal & (floors >= 32) & (floors < 36)
-    table = shooter_concentration(shots.shooter_name[sel], shots.made[sel])
-    out["shooters_32_35"] = len(table.names)
+    table = shooter_concentration(shots.shooter_id[sel], shots.made[sel])
+    out["shooters_32_35"] = len(table.ids)
     out["top10_share_pct_32_35"] = 100.0 * top_share(table, 10)
     return out
 

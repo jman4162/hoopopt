@@ -22,7 +22,11 @@ def _fixture() -> pl.DataFrame:
 
 def test_validation_report_fixture() -> None:
     r = validation_report(_fixture(), nba_2025_26())
-    assert r.n_rows == 5 and r.excluded == {"missing_coordinates": 1, "out_of_bounds": 1}
+    assert r.n_rows == 5 and r.excluded == {
+        "missing_coordinates": 1,
+        "out_of_bounds": 1,
+        "missing_period_clock": 0,
+    }
     assert r.official_agree == 3 and r.official_disagree == 0
     assert r.null_counts["shot_clock_ms"] == 5 and r.rows_by_season == {"2024-25": 5}
     d = r.to_dict()

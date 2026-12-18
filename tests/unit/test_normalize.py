@@ -30,12 +30,20 @@ def test_period_end_includes_overtime() -> None:
 
 def test_filter_valid_counts_reasons() -> None:
     kept, reasons = filter_valid(_fixture(), NBA_COURT)
-    assert kept.height == 3 and reasons == {"missing_coordinates": 1, "out_of_bounds": 1}
+    assert kept.height == 3
+    assert reasons == {"missing_coordinates": 1, "out_of_bounds": 1, "missing_period_clock": 0}
+
+
+def test_filter_valid_reports_every_reason_when_nothing_is_excluded() -> None:
+    _, reasons = filter_valid(read_nba_shotdetail(FIXTURE), NBA_COURT)
+    assert reasons == {"missing_coordinates": 0, "out_of_bounds": 0, "missing_period_clock": 0}
 
 
 def test_shot_arrays_codes() -> None:
     arr = to_shot_arrays(add_strata(read_nba_shotdetail(FIXTURE)))
     assert len(arr) == 3 and arr.game.tolist() == [0, 1, 0]
+    assert arr.game_id.tolist() == ["nba:0022400001", "nba:0022400002", "nba:0022400001"]
+    assert arr.shooter_id.tolist() == ["nba:900001", "nba:900002", "nba:900002"]
     assert arr.period_end.tolist() == [False, True, False]
     assert np.isclose(arr.distance_ft[2], 5.0)
 
@@ -50,7 +58,9 @@ def test_shot_arrays_select_and_length_check() -> None:
             y_ft=arr.y_ft[:2],
             made=arr.made,
             game=arr.game,
+            game_id=arr.game_id,
             shooter=arr.shooter,
+            shooter_id=arr.shooter_id,
             shooter_name=arr.shooter_name,
             season=arr.season,
             period_end=arr.period_end,
@@ -58,6 +68,16 @@ def test_shot_arrays_select_and_length_check() -> None:
     except ValueError:
         return
     raise AssertionError("expected ValueError for unequal lengths")
+
+
+def test_codes_are_per_conversion_and_ids_are_stable() -> None:
+    df = add_strata(read_nba_shotdetail(FIXTURE))
+    full = to_shot_arrays(df)
+    part = to_shot_arrays(df.slice(1, 2))  # drops shooter 900001, so codes shift
+    assert full.shooter.tolist() == [0, 1, 1] and part.shooter.tolist() == [0, 0]
+    assert part.shooter_id.tolist() == full.shooter_id[1:].tolist()
+    sub = full.select(np.array([False, True, True]))
+    assert sub.shooter.tolist() == [1, 1] and sub.shooter_id.tolist() == ["nba:900002"] * 2
 
 
 def test_null_clock_excluded_and_nulls_rejected() -> None:

@@ -36,6 +36,9 @@ def test_field_shapes_and_labels() -> None:
     assert s.game.max() == 9 and s.shooter.max() < 5
     assert set(s.season.tolist()) == {"synthetic"}
     assert s.shooter_name[s.shooter == 0][0] == "S000"
+    assert s.shooter_id[s.shooter == 0][0] == "synthetic:shooter0000"
+    assert s.game_id[0] == "synthetic:game00000" and s.game_id[-1] == "synthetic:game00009"
+    assert len(set(s.shooter_id.tolist())) == len(set(s.shooter.tolist()))
     assert s.made.dtype == np.bool_ and s.period_end.dtype == np.bool_
 
 

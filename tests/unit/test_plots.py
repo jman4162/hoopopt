@@ -18,7 +18,7 @@ from hoopopt.reporting.plots import (
     shooter_concentration_figure,
 )
 from hoopopt.shots.binned import fit_bins
-from hoopopt.shots.selection import shooter_concentration
+from hoopopt.shots.selection import latest_season_labels, shooter_concentration
 
 S = synthetic_shots(seed=8, skill_sd=0.4, deep_selection=3.0)
 
@@ -104,7 +104,10 @@ def test_court_draws_each_arc() -> None:
 
 def test_concentration_bars() -> None:
     deep = S.distance_ft > 30
-    t = shooter_concentration(S.shooter_name[deep], S.made[deep])
+    labels = latest_season_labels(S.shooter_id, S.shooter_name, S.season)
+    t = shooter_concentration(S.shooter_id[deep], S.made[deep], labels=labels)
     fig = shooter_concentration_figure(t, band_label="30+ ft", top_n=10)
     assert len(fig.axes[0].patches) == 10 and "top 10" in fig.axes[0].get_title().lower()
+    ticks = [tick.get_text() for tick in fig.axes[0].get_yticklabels()]
+    assert sorted(ticks) == sorted(t.names[:10]) and all(s.startswith("S") for s in ticks)
     assert "30+ ft attempts" in fig.axes[0].get_title()
