@@ -108,7 +108,7 @@ Plan: 2026-12-17-plan-1-foundation-and-shot-data.md. This file keeps the decisio
 
 ## Source checks for the post
 
-- PBA, 30 of 138 (21.7%) in the first week of the four-point era: the live Inquirer page did not load, so this was checked through the Wayback Machine copy of https://sports.inquirer.net/582203/pba-low-4-point-percentage-has-some-players-shy-away-from-change (dated July 10, 2022). That copy says "30 out of 138 attempts were made from beyond the 27-foot distance for 21.7 percent" in "the first week". Recheck the live page before publishing.
-- PBA 27 ft arc: the Wayback copy of https://www.pna.gov.ph/articles/1229557 confirms the arc and gives no shot counts. Its title and start date look inconsistent with the Inquirer's 2022 date, so the post cites it for the arc only.
+- PBA, 30 of 138 (21.7%) in the first week of the four-point era: the live Inquirer page blocked automated requests, so this was checked in the Wayback Machine copy of https://sports.inquirer.net/582203/pba-low-4-point-percentage-has-some-players-shy-away-from-change saved on 2024-09-19. The article is dated August 27, 2024. (An earlier version of this note gave July 10, 2022, which was wrong.)
+- PBA 27 ft arc: the live page https://www.pna.gov.ph/articles/1229557 returns 404, so the post links the Wayback copy saved on 2025-04-30. It reports the arc for the season starting Aug. 18 (2024) and gives no shot counts.
 - NBA heave rule: the NBA.com article (updated September 13, 2025) states 36 ft or more, the last 3 s of the first three quarters, a play that starts in the backcourt, and a team attempt only. It names no season.
 - BIG3 (28 of 102) and Berkeley Sports Analytics (0.95 and 1.26 points per shot) are quoted from their pages and were not re-fetched during the fix rounds.
