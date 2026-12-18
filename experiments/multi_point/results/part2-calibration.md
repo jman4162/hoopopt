@@ -22,8 +22,8 @@ The median shooter's modeled make rate just beyond 33 ft is 29.0% [25.9, 32.4].
 | 90% of a three | 24.8% | 4.3 [1.1, 7.5] |
 | 100% of a three | 27.5% | 1.5 [-1.7, 4.7] |
 
-Accuracy could fall 4.3 points before a four is worth 90% of a three. At 100% the interval
-includes zero.
+Accuracy could fall 4.3 percentage points before a four is worth 90% of a three. At 100% the
+interval includes zero.
 
 Amendment 1 expected this fallback, but its figures implied a larger margin: a raw 31.2% from 32
 to 35 ft and a three worth about 1.08 points. The modeled 29.0% and 1.100 points both shrink it.
@@ -44,7 +44,10 @@ intervals, though the last is wide (25% to 36%).
 
 At alpha 0.9, only support 100 (attempts per bin) has a margin interval that includes zero, and
 its line's interval starts at 33.85 ft. Cross-validation chose a nonzero sd for player slopes,
-0.02 per ft, and that margin is 0.5 points lower.
+0.02 per ft, and that margin is about 0.5 percentage points lower.
+
+"33+" means at least 33 ft. "Draws beyond" is the share with no line up to that distance, and
+each margin is measured there.
 
 | Run | Line, ft | Draws beyond | Margin |
 |---|---|---|---|
@@ -75,9 +78,9 @@ falls short. At alpha 1.0 both pessimistic rates do.
 
 - Players chose these shots. A four-point line could change who shoots. The model adjusts for who
   shot and omits shot quality.
-- In the recovery check, the rate just beyond 33 ft came out 0.17 points too high, and the margin
-  0.29 at alpha 0.9 and 0.30 at 1.0 (standard errors 0.13). This favors "at least 33 ft" and is
-  not subtracted.
+- In the recovery check, the rate just beyond 33 ft came out 0.17 percentage points too high, and
+  the margin 0.29 at alpha 0.9 and 0.30 at 1.0 (standard errors 0.13). This favors "at least
+  33 ft" and is not subtracted.
 
 ## Deviations
 
