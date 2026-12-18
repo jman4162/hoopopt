@@ -5,10 +5,18 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from hoopopt.shots.adjusted import DEFAULT_KNOTS_FT, AdjustedDesign, AdjustedFit
+from hoopopt.data.synthetic import synthetic_shots, true_make_probability
+from hoopopt.shots.adjusted import (
+    DEFAULT_KNOTS_FT,
+    AdjustedDesign,
+    AdjustedFit,
+    corner_three,
+)
 from hoopopt.shots.calibration import (
     BEYOND,
+    CalibrationDraws,
     accuracy_margin,
+    bootstrap_calibration,
     line_radius,
     order_percentile,
     radius_grid,
@@ -17,6 +25,7 @@ from hoopopt.shots.calibration import (
     shooter_curves,
     summarize_line,
 )
+from hoopopt.types import ShotArrays
 
 RADII = np.array([25.0, 26.0, 27.0, 28.0, 29.0])
 
@@ -305,3 +314,216 @@ def test_margin_matches_each_shooter_to_its_own_e_ref() -> None:
     np.testing.assert_allclose(accuracy_margin(rate[:, 0], e_ref, alpha=1.0), [10.0, 10.0])
     with pytest.raises(ValueError, match="e_ref"):
         accuracy_margin(rate, [1.0, 1.1, 1.2], alpha=1.0)
+
+
+def _threes(**kwargs: Any) -> tuple[ShotArrays, AdjustedDesign]:
+    """Synthetic threes closer than 34 ft, and their design."""
+    s = synthetic_shots(**kwargs)
+    s = s.select(s.is_three & (s.distance_ft < 34.0))
+    n_players = int(s.shooter.max()) + 1
+    return s, AdjustedDesign(s.distance_ft, corner_three(s.y_ft), s.shooter, n_players=n_players)
+
+
+def _true_line(s: ShotArrays, intercept: float, slope_per_ft: float) -> float:
+    """Line at alpha 0.9 under the generating curve, to 0.001 ft; the curve only falls."""
+
+    def p(d: NDArray[np.float64]) -> NDArray[np.float64]:
+        return true_make_probability(d, intercept=intercept, slope_per_ft=slope_per_ft)
+
+    radii = np.arange(25000, 33001) / 1000
+    value = np.mean([4.0 * p(radii + (k + 0.5) / 50) for k in range(50)], axis=0)
+    meets = radii[value <= 0.9 * 3.0 * p(s.distance_ft).mean()]
+    return float(meets[0]) if len(meets) else math.inf
+
+
+def _assert_same_draws(a: CalibrationDraws, b: CalibrationDraws) -> None:
+    for name in ("radii_ft", "rate", "e_ref", "rate_at_base", "beta", "player_intercept"):
+        np.testing.assert_array_equal(getattr(a, name), getattr(b, name), err_msg=name)
+
+
+def test_bootstrap_is_reproducible_and_seed_sensitive() -> None:
+    s, design = _threes(n_games=60, n_shooters=8, skill_sd=0.3, seed=2)
+
+    def run(n_boot: int, seed: int) -> CalibrationDraws:
+        return bootstrap_calibration(
+            design, s.made, s.game, sd=0.3, radii_ft=RADII, n_boot=n_boot, seed=seed
+        )
+
+    first = run(4, 7)
+    _assert_same_draws(first, run(4, 7))
+    other = run(4, 8)
+    e_ref = np.concatenate([first.e_ref[:, 0], other.e_ref[:, 0]])
+    assert len(np.unique(e_ref)) == 8  # every draw of either seed is its own resample
+
+
+def test_a_longer_run_starts_with_the_shorter_one() -> None:
+    s, design = _threes(n_games=60, n_shooters=8, skill_sd=0.3, seed=2)
+    short, long = (
+        bootstrap_calibration(design, s.made, s.game, sd=0.3, radii_ft=RADII, n_boot=n, seed=7)
+        for n in (2, 5)
+    )
+    np.testing.assert_array_equal(long.beta[:2], short.beta)
+    np.testing.assert_array_equal(long.e_ref[:2], short.e_ref)
+
+
+@pytest.mark.parametrize("sd_slope", [0.0, 0.03])
+@pytest.mark.parametrize("by_player", [False, True])
+def test_each_draw_weights_the_fit_and_the_curves_alike(by_player: bool, sd_slope: float) -> None:
+    s, design = _threes(n_games=60, n_shooters=9, skill_sd=0.4, seed=4)
+    cluster = s.shooter_id if by_player else s.game_id
+    draws = bootstrap_calibration(
+        design,
+        s.made,
+        cluster,
+        sd=0.3,
+        sd_slope=sd_slope,
+        radii_ft=RADII,
+        quantiles=(0.25, 0.5, 0.9),
+        n_boot=3,
+        seed=5,
+        base_ft=32.0,
+    )
+    labels = sorted(set(cluster.tolist()))
+    rng = np.random.default_rng(5)
+    for b in range(3):
+        count = rng.multinomial(len(labels), np.full(len(labels), 1.0 / len(labels)))
+        times = dict(zip(labels, count.tolist(), strict=True))
+        weight = np.array([times[c] for c in cluster.tolist()], dtype=np.float64)
+        fit = design.fit(s.made, sd=0.3, sd_slope=sd_slope, weight=weight)
+        curves = shooter_curves(
+            fit, design, radii_ft=RADII, quantiles=(0.25, 0.5, 0.9), weight=weight, base_ft=32.0
+        )
+        np.testing.assert_allclose(draws.beta[b], fit.beta, atol=1e-7)
+        np.testing.assert_allclose(draws.player_intercept[b], fit.player_intercept, atol=1e-7)
+        np.testing.assert_allclose(draws.rate[b], curves.rate, atol=1e-7)
+        np.testing.assert_allclose(draws.e_ref[b], curves.e_ref, atol=1e-7)
+        np.testing.assert_allclose(draws.rate_at_base[b], curves.rate_at_base, atol=1e-7)
+    assert draws.quantiles == (0.25, 0.5, 0.9)
+    np.testing.assert_array_equal(draws.radii_ft, RADII)
+
+
+def test_each_draw_starts_from_the_full_data_fit(monkeypatch: pytest.MonkeyPatch) -> None:
+    s, design = _threes(n_games=60, n_shooters=8, skill_sd=0.3, seed=2)
+    original = AdjustedDesign.fit
+    starts: list[AdjustedFit | None] = []
+
+    def recorded(self: AdjustedDesign, *args: Any, **kwargs: Any) -> AdjustedFit:
+        starts.append(kwargs.get("start"))
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(AdjustedDesign, "fit", recorded)
+    bootstrap_calibration(design, s.made, s.game, sd=0.3, radii_ft=RADII, n_boot=3, seed=7)
+    full = original(design, s.made, sd=0.3)
+    assert starts[0] is None and len(starts) == 4
+    for start in starts[1:]:
+        assert start is not None
+        np.testing.assert_array_equal(start.beta, full.beta)
+
+
+def test_player_not_drawn_has_intercept_zero() -> None:
+    s, design = _threes(n_games=60, n_shooters=9, skill_sd=0.4, seed=4)
+    draws = bootstrap_calibration(
+        design, s.made, s.shooter, sd=0.3, radii_ft=RADII, n_boot=6, seed=5
+    )
+    rng = np.random.default_rng(5)
+    count = np.array([rng.multinomial(9, np.full(9, 1.0 / 9.0)) for _ in range(6)])
+    assert (count == 0).any(axis=1).all()
+    np.testing.assert_array_equal(draws.player_intercept == 0.0, count == 0)
+    assert np.isfinite(draws.rate).all() and np.isfinite(draws.e_ref).all()
+
+
+def test_known_line_inside_the_range_is_found() -> None:
+    s, design = _threes(n_games=4000, intercept=2.8, slope_per_ft=-0.1347, seed=3)
+    truth = _true_line(s, 2.8, -0.1347)
+    assert truth == pytest.approx(29.0, abs=0.01)
+    draws = bootstrap_calibration(
+        design, s.made, s.game, sd=0.05, radii_ft=radius_grid(), n_boot=100, seed=20261218
+    )
+    line = summarize_line(draws.line_draws(alpha=0.9, quantile=0.5), max_line_ft=33.0)
+    assert abs(line.median_ft - truth) < 1.0
+    assert line.low_ft < truth < line.high_ft
+    assert line.share_beyond < 0.05
+
+
+def test_known_line_outside_the_range_is_beyond() -> None:
+    s, design = _threes(n_games=1000, intercept=0.2, slope_per_ft=-0.03, seed=3)
+    assert _true_line(s, 0.2, -0.03) == math.inf
+    draws = bootstrap_calibration(
+        design, s.made, s.game, sd=0.05, radii_ft=radius_grid(), n_boot=100, seed=20261218
+    )
+    line = summarize_line(draws.line_draws(alpha=0.9, quantile=0.5), max_line_ft=33.0)
+    assert line.share_beyond > 0.95
+    assert (line.placed_ft, line.at_least) == (33.0, True)
+
+
+def test_player_clusters_give_a_different_interval() -> None:
+    s, design = _threes(
+        n_games=600, n_shooters=40, skill_sd=0.4, intercept=2.8, slope_per_ft=-0.1347, seed=6
+    )
+    by_game, by_player = (
+        bootstrap_calibration(
+            design, s.made, cluster, sd=0.3, radii_ft=radius_grid(), n_boot=100, seed=1
+        )
+        for cluster in (s.game, s.shooter)
+    )
+    game_line, player_line = (
+        summarize_line(x.line_draws(alpha=0.9, quantile=0.5), max_line_ft=33.0)
+        for x in (by_game, by_player)
+    )
+    assert (game_line.low_ft, game_line.high_ft) != (player_line.low_ft, player_line.high_ft)
+    # Which players are drawn moves the median shooter more than which games are.
+    assert by_player.e_ref[:, 0].std() > 1.5 * by_game.e_ref[:, 0].std()
+
+
+def test_failing_draw_stops_the_run_and_is_named() -> None:
+    # Only cluster 0 has corner threes, so a draw without it cannot determine the corner term.
+    design = _design(n=3000, n_players=3)
+    cluster = np.where(design.corner, 0, 1 + np.arange(design.n) % 3)
+    rng = np.random.default_rng(1)
+    without = [rng.multinomial(4, np.full(4, 0.25))[0] == 0 for _ in range(20)]
+    first = without.index(True)
+    assert first > 0
+    made = np.random.default_rng(2).random(design.n) < 0.36
+    with pytest.raises(ValueError, match=rf"draw {first} .*do not determine"):
+        bootstrap_calibration(design, made, cluster, sd=0.3, radii_ft=RADII, n_boot=20, seed=1)
+
+
+def test_bootstrap_rejects_bad_input() -> None:
+    design = _design(n=300)
+    made = np.arange(300) % 3 == 0
+    for cluster in (np.arange(299), np.arange(600).reshape(300, 2)):
+        with pytest.raises(ValueError, match="cluster must"):
+            bootstrap_calibration(design, made, cluster, sd=0.3, radii_ft=RADII, n_boot=2, seed=1)
+    with pytest.raises(ValueError, match="n_boot"):
+        bootstrap_calibration(
+            design, made, np.arange(300), sd=0.3, radii_ft=RADII, n_boot=0, seed=1
+        )
+
+
+def test_line_draws_matches_line_radius_per_draw() -> None:
+    rng = np.random.default_rng(9)
+    n_boot, quantiles = 40, (0.5, 0.9)
+    draws = CalibrationDraws(
+        radii_ft=RADII,
+        quantiles=quantiles,
+        rate=rng.uniform(0.22, 0.27, (n_boot, 2, len(RADII))),
+        e_ref=rng.uniform(1.0, 1.2, (n_boot, 2)),
+        rate_at_base=np.zeros((n_boot, 2)),
+        beta=np.zeros((n_boot, 6)),
+        player_intercept=np.zeros((n_boot, 3)),
+    )
+    for q, quantile in enumerate(quantiles):
+        for alpha, points in ((0.9, 4), (1.0, 4), (1.1, 5)):
+            got = draws.line_draws(alpha=alpha, quantile=quantile, points=points)
+            want = [
+                line_radius(RADII, points * draws.rate[b, q], alpha * draws.e_ref[b, q])
+                for b in range(n_boot)
+            ]
+            assert got.tolist() == want
+            assert math.inf in want and len(set(want)) > 2
+    np.testing.assert_array_equal(
+        draws.line_draws(alpha=0.9, quantile=0.9),
+        draws.line_draws(alpha=0.9, quantile=0.9, points=4),
+    )
+    with pytest.raises(ValueError, match="quantile 0.75"):
+        draws.line_draws(alpha=0.9, quantile=0.75)

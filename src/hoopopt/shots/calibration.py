@@ -1,4 +1,4 @@
-"""Line rule, reference-shooter curves and accuracy margin for a calibrated four-point line.
+"""Line rule, reference-shooter curves, bootstrap and accuracy margin for a four-point line.
 
 Implements Amendment 1 of ``experiments/multi_point/preregistration.md``. Distances and radii
 are in feet from the rim center, rates are probabilities, values are points per attempt, and
@@ -246,6 +246,112 @@ def _location_histogram(
     used = np.flatnonzero(total)
     distance = np.bincount(cell, weights=weight * design.distance_ft)[used] / total[used]
     return distance, used % 2 == 1, total[used]
+
+
+@dataclass(frozen=True)
+class CalibrationDraws:
+    """Reference-shooter curves and fitted coefficients of every bootstrap draw.
+
+    With B draws, Q quantiles, R radii and p shared coefficients: ``radii_ft`` (R,) is in feet.
+    ``rate`` (B, Q, R), ``e_ref`` (B, Q) and ``rate_at_base`` (B, Q) are the ``ShooterCurves``
+    fields of each draw: mean make probability over the 1 ft beyond each radius, points per
+    attempt, and make probability at the base distance. ``beta`` (B, p) and
+    ``player_intercept`` (B, n_players) are the ``AdjustedFit`` fields, on the log-odds scale.
+    Player slopes are not kept.
+    """
+
+    radii_ft: NDArray[np.float64]
+    quantiles: tuple[float, ...]
+    rate: NDArray[np.float64]
+    e_ref: NDArray[np.float64]
+    rate_at_base: NDArray[np.float64]
+    beta: NDArray[np.float64]
+    player_intercept: NDArray[np.float64]
+
+    def line_draws(self, *, alpha: float, quantile: float, points: int = 4) -> NDArray[np.float64]:
+        """Line radius of each draw, in feet or ``BEYOND``: shape (B,).
+
+        Applies ``line_radius`` to ``points`` times the make rate, against ``alpha`` times the
+        same draw's ``e_ref``. ``alpha`` is a fraction and ``quantile`` picks the reference
+        shooter. Raises ``ValueError`` if ``quantile`` is not one of ``quantiles``.
+        """
+        if quantile not in self.quantiles:
+            raise ValueError(f"quantile {quantile} was not computed; choose from {self.quantiles}")
+        q = self.quantiles.index(quantile)
+        pairs = zip(points * self.rate[:, q], alpha * self.e_ref[:, q], strict=True)
+        return np.array([line_radius(self.radii_ft, value, target) for value, target in pairs])
+
+
+def bootstrap_calibration(
+    design: AdjustedDesign,
+    made: ArrayLike,
+    cluster: ArrayLike,
+    *,
+    sd: float,
+    sd_slope: float = 0.0,
+    radii_ft: ArrayLike,
+    quantiles: Sequence[float] = (0.5, 0.9),
+    n_boot: int,
+    seed: int,
+    base_ft: float = 33.5,
+) -> CalibrationDraws:
+    """Refit the model and recompute the reference shooters on ``n_boot`` cluster resamples.
+
+    ``made`` (0/1) and ``cluster`` hold one entry per shot of ``design``. ``cluster`` is the
+    label resampled as a whole: the game in the main run, the player in sensitivity run 1. Each
+    draw picks as many clusters as there are, with replacement, and counts each shot as often
+    as its cluster was picked, both in ``AdjustedDesign.fit`` and in ``shooter_curves``. The
+    penalties ``sd`` (log-odds) and ``sd_slope`` (log-odds per ft) stay fixed. ``radii_ft`` and
+    ``base_ft`` are in feet. See ``CalibrationDraws`` for the results and their units.
+
+    When players are resampled, a player picked twice keeps one intercept, fit to their shots
+    counted twice. A player not picked has intercept 0 and is never the reference shooter.
+
+    Weights are drawn one resample at a time from ``numpy.random.default_rng(seed)``. The same
+    inputs and ``seed`` give the same draws, and a run with a larger ``n_boot`` starts with the
+    draws of a smaller one. If a draw's fit raises, the run stops with that error and the number
+    of the draw, counted from 0; leaving the draw out would bias the share of lines beyond the
+    range.
+    """
+    labels = np.asarray(cluster)
+    if labels.shape != (design.n,):
+        raise ValueError(f"cluster must hold {design.n} labels, one per shot")
+    if n_boot < 1:
+        raise ValueError("n_boot must be at least 1")
+    distinct, code = np.unique(labels, return_inverse=True)
+    share = np.full(len(distinct), 1.0 / len(distinct))
+    full = design.fit(made, sd=sd, sd_slope=sd_slope)
+    rng = np.random.default_rng(seed)
+
+    fits: list[AdjustedFit] = []
+    curves: list[ShooterCurves] = []
+    for draw in range(n_boot):
+        times_picked = rng.multinomial(len(distinct), share).astype(np.float64)
+        weight = times_picked[code]
+        try:
+            fit = design.fit(made, sd=sd, sd_slope=sd_slope, weight=weight, start=full)
+        except (RuntimeError, ValueError) as err:
+            raise type(err)(f"bootstrap draw {draw} failed: {err}") from err
+        fits.append(fit)
+        curves.append(
+            shooter_curves(
+                fit,
+                design,
+                radii_ft=radii_ft,
+                quantiles=quantiles,
+                weight=weight,
+                base_ft=base_ft,
+            )
+        )
+    return CalibrationDraws(
+        radii_ft=curves[0].radii_ft,
+        quantiles=curves[0].quantiles,
+        rate=np.stack([c.rate for c in curves]),
+        e_ref=np.stack([c.e_ref for c in curves]),
+        rate_at_base=np.stack([c.rate_at_base for c in curves]),
+        beta=np.stack([f.beta for f in fits]),
+        player_intercept=np.stack([f.player_intercept for f in fits]),
+    )
 
 
 def required_rate(e_ref: ArrayLike, *, alpha: float, points: int) -> NDArray[np.float64]:
