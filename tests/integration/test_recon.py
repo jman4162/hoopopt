@@ -15,6 +15,8 @@ from hoopopt.data.provenance import PINNED_FILES
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EXPERIMENT_DIR = REPO_ROOT / "experiments" / "multi_point"
 BANDS = ("28-31", "32-35", "36-39", "40+")
+# The shot files recon_check.py reads; the possession and event files play no part in it.
+FOLDERS = {"nba_data": "shufinskiy", "NBA_Shots_04_25": "domsamangy"}
 
 pytestmark = pytest.mark.data
 
@@ -31,10 +33,7 @@ def _load_recon_check() -> ModuleType:
 @pytest.fixture(scope="module")
 def summary() -> dict[str, Any]:
     raw = REPO_ROOT / "data" / "raw"
-    needed = [
-        raw / ("shufinskiy" if f.source == "nba_data" else "domsamangy") / f.filename
-        for f in PINNED_FILES
-    ]
+    needed = [raw / FOLDERS[f.source] / f.filename for f in PINNED_FILES if f.source in FOLDERS]
     missing = [str(p) for p in needed if not p.is_file()]
     if missing:
         pytest.skip(f"missing raw files: {missing}")
@@ -48,7 +47,7 @@ def expected() -> dict[str, Any]:
     return data
 
 
-SOURCES = ("nba_data", "NBA_Shots_04_25")
+SOURCES = tuple(FOLDERS)
 
 
 @pytest.mark.parametrize("source", SOURCES)

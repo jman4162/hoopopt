@@ -80,7 +80,7 @@ print(support_limit_ft(table, start_ft=24), max_supported_line_ft(table, start_f
 
 ## Reproduce the numbers
 
-No raw data is stored in this repository. The steps below download about 33 MB of pinned
+No raw data is stored in this repository. The steps below download about 150 MB of pinned
 files into `data/raw`, which git ignores, and check each file's SHA-256.
 
 ```bash

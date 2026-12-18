@@ -1,0 +1,51 @@
+ENDTIME,EVENTS,FG2A,FG2M,FG3A,FG3M,GAMEDATE,GAMEID,NONSHOOTINGFOULSTHATRESULTEDINFTS,OFFENSIVEREBOUNDS,OPPONENT,PERIOD,SHOOTINGFOULSDRAWN,STARTSCOREDIFFERENTIAL,STARTTIME,STARTTYPE,TURNOVERS,DESCRIPTION,URL
+00:40,"[TMB] Beech 3pt Shot: Made (7 PTS)
+",0,0,1,1,2023-02-01,22200901,0,0,TMA,4,0,-1,00:55,Off Arc 3 Make,0,Beech 26' 3PT Jump Shot (7 PTS),
+00:00,"[TMA] Ash Turnover: Lost Ball
+",0,0,0,0,2023-02-01,22200901,0,0,TMB,4,0,-2.0,00:40,Off Arc 3 Make,1,,
+00:00,"
+",0,0,0,0,2023-02-01,22200901,0,0,TMA,1,0,2,10:04,Off Dead Ball,0,,
+10:28,"[TMA] Aspen Foul: Shooting
+[TMB] Beech Free Throw 1 of 2
+[TMB] Beech Free Throw 2 of 2 Missed
+",0,0,0,0,2023-02-01,22200901,0,0,TMA,1,1,1,10:50,Off Live Ball Turnover,0,Aspen S.FOUL (P1.T1),
+10:28,"[TMA] Aspen Foul: Shooting
+[TMB] Beech Free Throw 1 of 2
+[TMB] Beech Free Throw 2 of 2 Missed
+",0,0,0,0,2023-02-01,22200901,0,0,TMA,1,1,1,10:50,Off Live Ball Turnover,0,Beech Free Throw 1 of 2 (4 PTS),
+10:28,"[TMA] Aspen Foul: Shooting
+[TMB] Beech Free Throw 1 of 2
+[TMB] Beech Free Throw 2 of 2 Missed
+",0,0,0,0,2023-02-01,22200901,0,0,TMA,1,1,1,10:50,Off Live Ball Turnover,0,MISS Beech Free Throw 2 of 2,
+11:05,"[TMB] Beech 3pt Shot: Missed
+[TMB] Team Rebound
+[TMB] Beech 3pt Shot: Made (3 PTS)
+",0,0,2,1,2023-02-01,22200901,0,1,TMA,1,0,-2,11:40,Off Short Mid-Range Make,0,MISS Beech 26' 3PT Jump Shot,
+11:05,"[TMB] Beech 3pt Shot: Missed
+[TMB] Team Rebound
+[TMB] Beech 3pt Shot: Made (3 PTS)
+",0,0,2,1,2023-02-01,22200901,0,1,TMA,1,0,-2,11:40,Off Short Mid-Range Make,0,BIRCHES Rebound,
+11:05,"[TMB] Beech 3pt Shot: Missed
+[TMB] Team Rebound
+[TMB] Beech 3pt Shot: Made (3 PTS)
+",0,0,2,1,2023-02-01,22200901,0,1,TMA,1,0,-2,11:40,Off Short Mid-Range Make,0,Beech 25' 3PT Jump Shot (3 PTS),
+10:04,"[TMA] Team Turnover: Shot Clock
+",0,0,0,0,2023-02-01,22200901,0,0,TMB,1,0,-2,10:28,Off FT Miss,1,ALDERS Turnover: Shot Clock (T#2),
+10:50,"[TMA] Ash Turnover: Bad Pass
+",0,0,0,0,2023-02-01,22200901,0,0,TMB,1,0,-1,11:05,Off Arc 3 Make,1,Ash Bad Pass Turnover (P1.T1),
+11:40,"[TMA] Ash 2pt Shot: Made (2 PTS)
+",1,1,0,0,2023-02-01,22200901,0,0,TMB,1,0,0,12:00,Off Dead Ball,0,Ash 12' Jump Shot (2 PTS),
+00:00,"
+",0,0,0,0,2023-02-01,22200902,0,0,TMC,1,0,0,10:34,Off Dead Ball,0,,
+10:58,"[TMD] Daisy 2pt Shot: Missed
+",1,0,0,0,2023-02-01,22200902,0,0,TMC,1,0,0,11:20,Off At Rim Make,0,MISS Daisy 14' Jump Shot,
+11:45,"[TMD] Dill 2pt Shot: Made (2 PTS)
+",1,1,0,0,2023-02-01,22200902,0,0,TMC,1,0,0,12:00,Off Dead Ball,0,Dill 9' Jump Shot (2 PTS),
+10:34,"[TMC] Team Turnover : Shot Clock Turnover
+",0,0,0,0,2023-02-01,22200902,0,0,TMD,1,0,0,10:58,Off Short Mid-Range Miss,1,CEDARS Turnover: Shot Clock (T#1),
+11:20,"[TMC] Clover 2pt Shot: Made (2 PTS)
+",1,1,0,0,2023-02-01,22200902,0,0,TMD,1,0,-2,11:45,Off Short Mid-Range Make,0,Clover 3' Layup (2 PTS),
+04:30,"[TMC] Clover 3pt Shot: Made (5 PTS)
+",0,0,1,1,2023-02-01,22200902,0,0,TMD,5,0,0,05:00,Off Dead Ball,0,Clover 25' 3PT Jump Shot (5 PTS),
+11:50,"[TMX] Xyris 2pt Shot: Made (2 PTS)
+",1,1,0,0,2023-02-01,42200101,0,0,TMA,1,0,0,12:00,Off Dead Ball,0,Xyris 5' Jump Shot (2 PTS),

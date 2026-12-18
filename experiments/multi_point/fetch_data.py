@@ -1,4 +1,4 @@
-"""Download the pinned shot files into data/raw and verify their checksums.
+"""Download the pinned raw files into data/raw and verify their checksums.
 
 This is the only code in the repo that uses the network. Run it by hand from the repo
 root: ``uv run python experiments/multi_point/fetch_data.py``. Never import it from the
@@ -14,7 +14,12 @@ from pathlib import Path
 from hoopopt.data.provenance import PINNED_FILES, ProvenanceError, verify_file
 
 RAW_DIR = Path(__file__).resolve().parents[2] / "data" / "raw"
-SUBDIR = {"nba_data": "shufinskiy", "NBA_Shots_04_25": "domsamangy"}
+SUBDIR = {
+    "nba_data": "shufinskiy",
+    "nba_data_pbpstats": "shufinskiy",
+    "nba_data_nbastats": "shufinskiy",
+    "NBA_Shots_04_25": "domsamangy",
+}
 TIMEOUT_S = 60  # per socket operation (connect and each read), not the whole download
 
 

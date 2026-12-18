@@ -1,0 +1,43 @@
+GAME_ID,EVENTNUM,EVENTMSGTYPE,EVENTMSGACTIONTYPE,PERIOD,WCTIMESTRING,PCTIMESTRING,HOMEDESCRIPTION,NEUTRALDESCRIPTION,VISITORDESCRIPTION,SCORE,SCOREMARGIN,PERSON1TYPE,PLAYER1_ID,PLAYER1_NAME,PLAYER1_TEAM_ID,PLAYER1_TEAM_CITY,PLAYER1_TEAM_NICKNAME,PLAYER1_TEAM_ABBREVIATION,PERSON2TYPE,PLAYER2_ID,PLAYER2_NAME,PLAYER2_TEAM_ID,PLAYER2_TEAM_CITY,PLAYER2_TEAM_NICKNAME,PLAYER2_TEAM_ABBREVIATION,PERSON3TYPE,PLAYER3_ID,PLAYER3_NAME,PLAYER3_TEAM_ID,PLAYER3_TEAM_CITY,PLAYER3_TEAM_NICKNAME,PLAYER3_TEAM_ABBREVIATION,VIDEO_AVAILABLE_FLAG
+22200901,2,12,0,1,7:10 PM,12:00,,,,,,0,0,,,,,,0,0,,,,,,0,0,,,,,,0
+22200901,4,10,0,1,7:10 PM,12:00,Jump Ball Ash vs. Beech: Tip to Aspen,,,,,4,900101,Ash,1610699901,Alder City,Alders,TMA,5,900201,Beech,1610699902,Birch Bay,Birches,TMB,0,0,,,,,,0
+22200901,7,1,1,1,7:10 PM,11:40,Ash 12' Jump Shot (2 PTS),,,0 - 2,2,4,900101,Ash,1610699901,Alder City,Alders,TMA,0,0,,,,,,0,0,,,,,,0
+22200901,8,2,1,1,7:10 PM,11:20,,,MISS Beech 26' 3PT Jump Shot,,,5,900201,Beech,1610699902,Birch Bay,Birches,TMB,0,0,,,,,,0,0,,,,,,0
+22200901,9,4,0,1,7:10 PM,11:18,,,BIRCHES Rebound,,,3,1610699902,,,,,,0,0,,,,,,0,0,,,,,,0
+22200901,12,1,1,1,7:10 PM,11:05,,,Beech 25' 3PT Jump Shot (3 PTS),3 - 2,-1,5,900201,Beech,1610699902,Birch Bay,Birches,TMB,0,0,,,,,,0,0,,,,,,0
+22200901,10,5,1,1,7:10 PM,10:50,Ash Bad Pass Turnover (P1.T1),,Briar STEAL (1 STL),,,4,900101,Ash,1610699901,Alder City,Alders,TMA,5,900202,Briar,1610699902,Birch Bay,Birches,TMB,0,0,,,,,,0
+22200901,10,5,1,1,7:10 PM,10:50,Ash Bad Pass Turnover (P1.T1),,Briar STEAL (1 STL),,,4,900101,Ash,1610699901,Alder City,Alders,TMA,5,900202,Briar,1610699902,Birch Bay,Birches,TMB,0,0,,,,,,0
+22200901,13,6,2,1,7:10 PM,10:30,Aspen S.FOUL (P1.T1),,,,,4,900102,Aspen,1610699901,Alder City,Alders,TMA,5,900201,Beech,1610699902,Birch Bay,Birches,TMB,0,0,,,,,,0
+22200901,14,3,11,1,7:10 PM,10:30,,,Beech Free Throw 1 of 2 (4 PTS),4 - 2,-2,5,900201,Beech,1610699902,Birch Bay,Birches,TMB,0,0,,,,,,0,0,,,,,,0
+22200901,15,3,12,1,7:10 PM,10:30,,,MISS Beech Free Throw 2 of 2,,,5,900201,Beech,1610699902,Birch Bay,Birches,TMB,0,0,,,,,,0,0,,,,,,0
+22200901,16,4,0,1,7:10 PM,10:28,Aspen REBOUND (Off:0 Def:1),,,,,4,900102,Aspen,1610699901,Alder City,Alders,TMA,0,0,,,,,,0,0,,,,,,0
+22200901,17,5,11,1,7:10 PM,10:04,ALDERS Turnover: Shot Clock (T#2),,,,,2,1610699901,,,,,,0,0,,,,,,0,0,,,,,,0
+22200901,18,13,0,1,7:10 PM,0:00,,,,4 - 2,-2,0,0,,,,,,0,0,,,,,,0,0,,,,,,0
+22200901,20,12,0,2,7:10 PM,12:00,,,,,,0,0,,,,,,0,0,,,,,,0,0,,,,,,0
+22200901,21,2,1,2,7:10 PM,11:45,MISS Ash 18' Jump Shot,,Briar BLOCK (1 BLK),,,4,900101,Ash,1610699901,Alder City,Alders,TMA,0,0,,,,,,0,0,,,,,,0
+22200901,22,1,1,2,7:10 PM,11:30,Aspen 24' 3PT Jump Shot (3 PTS),,,4 - 5,1,4,900102,Aspen,1610699901,Alder City,Alders,TMA,0,0,,,,,,0,0,,,,,,0
+22200901,23,13,0,2,7:10 PM,0:00,,,,4 - 5,1,0,0,,,,,,0,0,,,,,,0,0,,,,,,0
+22200901,30,12,0,3,7:10 PM,12:00,,,,,,0,0,,,,,,0,0,,,,,,0,0,,,,,,0
+22200901,31,1,1,3,7:10 PM,8:02,,,Briar 27' 3PT Jump Shot (3 PTS),7 - 5,-2,5,900202,Briar,1610699902,Birch Bay,Birches,TMB,0,0,,,,,,0,0,,,,,,0
+22200901,32,13,0,3,7:10 PM,0:00,,,,7 - 5,-2,0,0,,,,,,0,0,,,,,,0,0,,,,,,0
+22200901,40,12,0,4,7:10 PM,12:00,,,,,,0,0,,,,,,0,0,,,,,,0,0,,,,,,0
+22200901,41,1,1,4,7:10 PM,0:55,Ash 25' 3PT Jump Shot (5 PTS),,,7 - 8,1,4,900101,Ash,1610699901,Alder City,Alders,TMA,0,0,,,,,,0,0,,,,,,0
+22200901,42,1,1,4,7:10 PM,0:40,,,Beech 26' 3PT Jump Shot (7 PTS),10 - 8,-2,5,900201,Beech,1610699902,Birch Bay,Birches,TMB,0,0,,,,,,0,0,,,,,,0
+22200901,43,13,0,4,7:10 PM,0:00,,,,10 - 8,-2,0,0,,,,,,0,0,,,,,,0,0,,,,,,0
+0022200902,2,12,0,1,7:10 PM,12:00,"","","","","",0,0,"",,"","","",0,0,"",,"","","",0,0,"",,"","","",0
+0022200902,5,1,1,1,7:10 PM,11:45,"","",Dill 9' Jump Shot (2 PTS),2 - 0,-2,5,900401,Dill,1610699904,Dogwood,Dogwoods,TMD,0,0,"",,"","","",0,0,"",,"","","",0
+0022200902,6,1,1,1,7:10 PM,11:20,Clover 3' Layup (2 PTS),"","",2 - 2,TIE,4,900301,Clover,1610699903,Cedar Falls,Cedars,TMC,0,0,"",,"","","",0,0,"",,"","","",0
+0022200902,7,2,1,1,7:10 PM,11:00,Cress BLOCK (1 BLK),"",MISS Daisy 14' Jump Shot,"","",5,900402,Daisy,1610699904,Dogwood,Dogwoods,TMD,0,0,"",,"","","",0,0,"",,"","","",0
+0022200902,8,4,0,1,7:10 PM,10:58,CEDARS Rebound,"","","","",2,1610699903,"",,"","","",0,0,"",,"","","",0,0,"",,"","","",0
+0022200902,9,5,11,1,7:10 PM,10:34,CEDARS Turnover: Shot Clock (T#1),"","","","",2,1610699903,"",,"","","",0,0,"",,"","","",0,0,"",,"","","",0
+0022200902,10,13,0,1,7:10 PM,0:00,"","","",2 - 2,TIE,0,0,"",,"","","",0,0,"",,"","","",0,0,"",,"","","",0
+0022200902,40,12,0,4,7:10 PM,12:00,"","","","","",0,0,"",,"","","",0,0,"",,"","","",0,0,"",,"","","",0
+0022200902,41,1,1,4,7:10 PM,1:30,Cress 10' Jump Shot (2 PTS),"","",2 - 4,2,4,900302,Cress,1610699903,Cedar Falls,Cedars,TMC,0,0,"",,"","","",0,0,"",,"","","",0
+0022200902,42,1,1,4,7:10 PM,0:10,"","",Dill 2' Layup (4 PTS),4 - 4,TIE,5,900401,Dill,1610699904,Dogwood,Dogwoods,TMD,0,0,"",,"","","",0,0,"",,"","","",0
+0022200902,43,13,0,4,7:10 PM,0:00,"","","",4 - 4,TIE,0,0,"",,"","","",0,0,"",,"","","",0,0,"",,"","","",0
+0022200902,50,12,0,5,7:10 PM,5:00,"","","","","",0,0,"",,"","","",0,0,"",,"","","",0,0,"",,"","","",0
+0022200902,51,1,1,5,7:10 PM,4:30,Clover 25' 3PT Jump Shot (5 PTS),"","",4 - 7,3,4,900301,Clover,1610699903,Cedar Falls,Cedars,TMC,0,0,"",,"","","",0,0,"",,"","","",0
+0022200902,52,3,10,5,7:10 PM,3:15,"","",Daisy Free Throw 1 of 1 (1 PTS),5 - 7,2,5,900402,Daisy,1610699904,Dogwood,Dogwoods,TMD,0,0,"",,"","","",0,0,"",,"","","",0
+0022200902,53,13,0,5,7:10 PM,0:00,"","","",5 - 7,2,0,0,"",,"","","",0,0,"",,"","","",0,0,"",,"","","",0
+42200101,2,12,0,1,7:10 PM,12:00,,,,,,0,0,,,,,,0,0,,,,,,0,0,,,,,,0
+42200101,3,1,1,1,7:10 PM,11:50,Xyris 5' Jump Shot (2 PTS),,,0 - 2,2,4,900501,Xyris,1610699905,Xylem,Xylems,TMX,0,0,,,,,,0,0,,,,,,0

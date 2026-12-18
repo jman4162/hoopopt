@@ -80,7 +80,7 @@ def test_tar_xz_matches_csv(tmp_path: Path) -> None:
 
 
 def test_pins_and_verify(tmp_path: Path) -> None:
-    assert len(PINNED_FILES) == 11 and len({p.sha256 for p in PINNED_FILES}) == 11
+    assert len(PINNED_FILES) == 21 and len({p.sha256 for p in PINNED_FILES}) == 21
     assert all(p.url.startswith("https://") and p.filename in p.url for p in PINNED_FILES)
     f = tmp_path / "x.bin"
     f.write_bytes(b"abc")
