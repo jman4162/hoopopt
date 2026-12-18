@@ -1,0 +1,331 @@
+"""Figures for the first three blog charts. Requires the ``plot`` extra (matplotlib).
+
+Every function returns a ``Figure`` and leaves the backend and closing to the caller.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any
+
+import numpy as np
+from matplotlib.axes import Axes
+from matplotlib.colors import LogNorm
+from matplotlib.figure import Figure
+from matplotlib.patches import Circle, Polygon
+from numpy.typing import ArrayLike, NDArray
+
+from hoopopt.geometry import Court, arc_points, three_point_line_points
+from hoopopt.rules import RuleSet
+from hoopopt.shots.binned import BinTable
+from hoopopt.shots.selection import ConcentrationTable, top_share
+
+PALETTE: dict[str, str] = {
+    "blue": "#0072B2",
+    "vermillion": "#D55E00",
+    "green": "#009E73",
+    "orange": "#E69F00",
+    "sky": "#56B4E9",
+    "ink": "#333333",
+    "muted": "#777777",
+}
+
+_GRID = "#e6e6e6"
+_FONT = 9.5
+_LANE_HALF_WIDTH_FT = 8.0  # 16 ft lane
+_FREE_THROW_Y_FT = 13.75  # free-throw line, 19 ft from the baseline
+_CENTER_CIRCLE_R_FT = 6.0
+_RIM_R_FT = 0.75
+
+
+def _style(ax: Axes, *, grid: bool = True) -> None:
+    ax.set_facecolor("white")
+    if grid:
+        ax.grid(True, color=_GRID, linewidth=0.6)
+        ax.set_axisbelow(True)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    for side in ("left", "bottom"):
+        ax.spines[side].set_color(PALETTE["muted"])
+    ax.tick_params(colors=PALETTE["muted"], labelsize=_FONT)
+    ax.xaxis.label.set_color(PALETTE["ink"])
+    ax.yaxis.label.set_color(PALETTE["ink"])
+    ax.xaxis.label.set_fontsize(_FONT)
+    ax.yaxis.label.set_fontsize(_FONT)
+    ax.title.set_color(PALETTE["ink"])
+
+
+def _new_figure(**kwargs: Any) -> Figure:
+    fig = Figure(facecolor="white", **kwargs)
+    return fig
+
+
+def _regular(table: BinTable) -> slice:
+    """All bins except the open-ended overflow bin, which has no finite upper edge."""
+    return slice(0, len(table.lower_ft) - 1)
+
+
+def data_cliff_figure(
+    normal: BinTable,
+    period_end: BinTable,
+    *,
+    lines_ft: Sequence[float] = (23.75, 30.0, 32.0, 36.0, 40.0),
+    xlim_ft: tuple[float, float] = (22.0, 51.0),
+    support_limit_ft: float | None = None,
+) -> Figure:
+    """Attempts (log scale) and smoothed make rate by distance, normal play vs period-end."""
+    fig = _new_figure(figsize=(8.0, 6.4))
+    top, bottom = fig.subplots(2, 1, sharex=True, gridspec_kw={"height_ratios": [1, 1.2]})
+    sl = _regular(normal)
+    lower = normal.lower_ft[sl]
+    edges = np.append(lower, normal.upper_ft[sl][-1])
+    centers = (lower + normal.upper_ft[sl]) / 2
+
+    def _attempts(t: BinTable) -> NDArray[np.float64]:
+        a = t.attempts[sl].astype(np.float64)
+        a[a == 0] = np.nan  # zero cannot be drawn on a log axis
+        return a
+
+    top.stairs(_attempts(normal), edges, color=PALETTE["blue"], linewidth=1.6, label="Normal play")
+    top.stairs(
+        _attempts(period_end),
+        edges,
+        color=PALETTE["vermillion"],
+        linewidth=1.6,
+        label="Period-end heaves",
+    )
+    top.set_yscale("log")
+    top.set_ylabel("Attempts per 1 ft bin (log scale)")
+    top.legend(loc="upper right", frameon=False, fontsize=_FONT)
+
+    sup = normal.supported[sl]
+    band_lo = np.where(sup, normal.cred_low[sl], np.nan)
+    band_hi = np.where(sup, normal.cred_high[sl], np.nan)
+    bottom.fill_between(
+        centers, band_lo, band_hi, color=PALETTE["blue"], alpha=0.2, linewidth=0, step=None
+    )
+    rate = normal.smoothed_rate[sl]
+    bottom.plot(
+        centers, np.where(sup, rate, np.nan), color=PALETTE["blue"], linewidth=1.6, marker="o",
+        markersize=3.5,
+    )  # fmt: skip
+    hollow = ~sup & np.isfinite(rate)
+    bottom.plot(
+        centers[hollow],
+        rate[hollow],
+        linestyle="none",
+        marker="o",
+        markersize=4.5,
+        markerfacecolor="white",
+        markeredgecolor=PALETTE["blue"],
+    )
+    bottom.plot(
+        centers,
+        period_end.smoothed_rate[sl],
+        color=PALETTE["vermillion"],
+        linewidth=1.6,
+    )
+    bottom.set_ylabel("Smoothed make rate")
+    bottom.set_xlabel("Shot distance from the rim (ft)")
+    bottom.set_xlim(*xlim_ft)
+
+    for ax in (top, bottom):
+        _style(ax)
+        for x in lines_ft:
+            if xlim_ft[0] <= x <= xlim_ft[1]:
+                ax.axvline(x, color=PALETTE["muted"], linestyle="--", linewidth=0.9, zorder=1)
+        if support_limit_ft is not None and support_limit_ft < xlim_ft[1]:
+            ax.axvspan(support_limit_ft, xlim_ft[1], color="#eeeeee", zorder=0)
+    for x in lines_ft:
+        if xlim_ft[0] <= x <= xlim_ft[1]:
+            top.annotate(
+                f"{x:g}",
+                (x, 1.0),
+                xycoords=("data", "axes fraction"),
+                xytext=(0, 3),
+                textcoords="offset points",
+                ha="center",
+                va="bottom",
+                fontsize=8.5,
+                color=PALETTE["muted"],
+            )
+    if support_limit_ft is not None and support_limit_ft < xlim_ft[1]:
+        top.text(
+            (support_limit_ft + xlim_ft[1]) / 2,
+            0.62,
+            "below minimum support",
+            transform=top.get_xaxis_transform(),
+            ha="center",
+            va="bottom",
+            fontsize=8.5,
+            color=PALETTE["muted"],
+        )
+    fig.subplots_adjust(hspace=0.12, top=0.93, left=0.1, right=0.97, bottom=0.09)
+    return fig
+
+
+def _draw_court(ax: Axes, court: Court, y_max_ft: float) -> None:
+    ink = PALETTE["ink"]
+    hw = court.half_width_ft
+    base = court.baseline_y_ft
+    kw: dict[str, Any] = {"color": ink, "linewidth": 1.0}
+    ax.plot([-hw, hw, hw, -hw, -hw], [base, base, y_max_ft, y_max_ft, base], **kw)
+    mid = court.midcourt_y_ft
+    if mid <= y_max_ft:
+        ax.plot([-hw, hw], [mid, mid], **kw)
+        t = np.linspace(0, np.pi, 60)
+        ax.plot(
+            _CENTER_CIRCLE_R_FT * np.cos(t),
+            mid + _CENTER_CIRCLE_R_FT * np.sin(t),
+            **kw,
+        )
+    lane = _LANE_HALF_WIDTH_FT
+    ax.plot([-lane, -lane, lane, lane], [base, _FREE_THROW_Y_FT, _FREE_THROW_Y_FT, base], **kw)
+    ax.add_patch(Circle((0, 0), _RIM_R_FT, fill=False, edgecolor=ink, linewidth=1.0))
+
+
+def court_figure(
+    x_ft: ArrayLike,
+    y_ft: ArrayLike,
+    ruleset: RuleSet,
+    *,
+    extra_arcs_ft: Sequence[float] = (),
+    min_distance_ft: float = 22.0,
+    support_limit_ft: float | None = None,
+    y_max_ft: float = 50.0,
+    gridsize: int = 45,
+) -> Figure:
+    """Half court with a log-scale hexbin of long attempts and the candidate scoring arcs."""
+    court = ruleset.court
+    x = np.asarray(x_ft, dtype=np.float64)
+    y = np.asarray(y_ft, dtype=np.float64)
+    hw = court.half_width_ft
+    keep = np.isfinite(x) & np.isfinite(y) & (np.hypot(x, y) >= min_distance_ft)
+    keep &= (np.abs(x) <= hw) & (y >= court.baseline_y_ft) & (y <= y_max_ft)
+
+    fig = _new_figure(figsize=(7.0, 7.4))
+    ax = fig.add_subplot(111)
+    ax.set_facecolor("white")
+    hb = ax.hexbin(
+        x[keep],
+        y[keep],
+        gridsize=gridsize,
+        extent=(-hw, hw, court.baseline_y_ft, y_max_ft),
+        norm=LogNorm(),
+        mincnt=1,
+        cmap="Blues",
+        linewidths=0.2,
+        edgecolors="none",
+    )
+    cbar = fig.colorbar(hb, ax=ax, shrink=0.6, pad=0.02)
+    cbar.set_label(
+        f"Attempts per hexagon beyond {min_distance_ft:g} ft (log scale)", fontsize=_FONT
+    )
+    cbar.ax.tick_params(labelsize=_FONT, colors=PALETTE["muted"])
+
+    _draw_court(ax, court, y_max_ft)
+    tx, ty = three_point_line_points(
+        court, ruleset.three_point.radius_ft, ruleset.three_point.corner_ft
+    )
+    ax.plot(tx, ty, color=PALETTE["ink"], linewidth=1.4)
+
+    def _arc(radius: float, label: str, color: str, linestyle: str) -> None:
+        ax_, ay_ = arc_points(court, radius)
+        inside = ay_ <= y_max_ft
+        ax.plot(ax_[inside], ay_[inside], color=color, linewidth=1.8, linestyle=linestyle)
+        # Label at the top of the arc, or where it leaves the plot if the apex is above y_max.
+        lx, ly = (
+            (0.0, radius)
+            if radius <= y_max_ft
+            else (float(np.sqrt(radius**2 - y_max_ft**2)), y_max_ft)
+        )
+        ax.text(
+            lx,
+            ly + 0.5,
+            label,
+            ha="center",
+            va="bottom",
+            fontsize=8.5,
+            color=color,
+            bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.85, "pad": 1.0},
+        )
+
+    for z in ruleset.zones:
+        _arc(z.radius_ft, f"{z.points} pt \u00b7 {z.radius_ft:g} ft", PALETTE["vermillion"], "-")
+    for r in extra_arcs_ft:
+        _arc(r, f"{r:g} ft", PALETTE["green"], "--")
+
+    if support_limit_ft is not None and support_limit_ft < y_max_ft:
+        ax_, ay_ = arc_points(court, support_limit_ft)
+        corners = [(hw, y_max_ft), (-hw, y_max_ft)]
+        if support_limit_ft <= hw:  # arc ends on the baseline, so include the side strips
+            corners = [(hw, court.baseline_y_ft), *corners, (-hw, court.baseline_y_ft)]
+        poly = np.vstack([np.column_stack([ax_, ay_]), np.array(corners)])
+        ax.add_patch(
+            Polygon(
+                poly,
+                closed=True,
+                fill=False,
+                hatch="///",
+                edgecolor=PALETTE["muted"],
+                linewidth=0,
+                alpha=0.5,
+                zorder=0.5,
+            )
+        )
+        ax.text(
+            -hw + 1.0,
+            y_max_ft - 1.0,
+            f"Hatched: beyond {support_limit_ft:g} ft, below minimum support",
+            ha="left",
+            va="top",
+            fontsize=8.5,
+            color=PALETTE["muted"],
+            bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.85, "pad": 1.5},
+        )
+
+    ax.set_aspect("equal")
+    ax.set_xlim(-hw - 1, hw + 1)
+    ax.set_ylim(court.baseline_y_ft - 1, y_max_ft + 2)
+    ax.set_xlabel("Lateral position (ft)")
+    ax.set_ylabel("Distance toward midcourt (ft)")
+    _style(ax, grid=False)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    return fig
+
+
+def shooter_concentration_figure(
+    table: ConcentrationTable, *, band_label: str, top_n: int = 15
+) -> Figure:
+    """Horizontal bars of attempt share for the ``top_n`` shooters in a distance band."""
+    n = min(top_n, len(table.names))
+    fig = _new_figure(figsize=(7.5, 0.34 * max(n, 4) + 1.6))
+    ax = fig.add_subplot(111)
+    ypos = np.arange(n)[::-1]
+    shares = table.share[:n]
+    ax.barh(ypos, shares, color=PALETTE["blue"], height=0.7)
+    ax.set_yticks(ypos)
+    ax.set_yticklabels(table.names[:n])
+    xmax = float(np.max(shares)) if n else 1.0
+    for yp, s, m, a in zip(ypos, shares, table.makes[:n], table.attempts[:n], strict=True):
+        ax.text(
+            s + 0.01 * xmax,
+            yp,
+            f"{int(m)}/{int(a)}",
+            va="center",
+            ha="left",
+            fontsize=8.5,
+            color=PALETTE["muted"],
+        )
+    ax.set_xlim(0, xmax * 1.15 if n else 1.0)
+    ax.xaxis.set_major_formatter(lambda v, _: f"{v:.0%}")
+    ax.set_xlabel("Share of attempts in the band (labels show makes/attempts)")
+    ax.set_title(
+        f"Top {n} shooters take {top_share(table, n):.0%} of {band_label} attempts",
+        fontsize=11,
+    )
+    _style(ax)
+    ax.grid(False, axis="y")
+    fig.subplots_adjust(left=0.25, right=0.96, top=0.9, bottom=0.14)
+    return fig
