@@ -32,12 +32,12 @@ _FOUL = 6
 _FIELD_GOALS = (_MADE_SHOT, _MISSED_SHOT)
 # Action codes (EVENTMSGACTIONTYPE). Free throws: 10 is "1 of 1", 11 "1 of 2", 12 "2 of 2", 13 to
 # 15 "of 3"; 16 and up are technical, flagrant or clear-path.
-_FREE_THROWS = (10, 11, 12, 13, 14, 15)
+_TRIP_CODES = (10, 11, 12, 13, 14, 15)
 _FIRST_OF_TWO = 11
 _LAST_OF_TRIP = (10, 12, 15)
 _SHOOTING_FOUL = 2
 _INTENTIONAL_FOULS = (1, 28)  # personal foul, personal take foul
-_TECHNICAL_FOULS = (11, 16, 17, 18, 32)  # 32 is flopping, from 2023-24
+_TECHNICAL_FOULS = (11, 12, 13, 16, 17, 18, 19, 25, 30, 32)
 
 _FOURTH = pl.col("period") == 4
 _LATE_START = _FOURTH & pl.col("start_s").is_between(1, _LATE_S)
@@ -51,7 +51,12 @@ def _game_codes(events: pl.DataFrame) -> pl.DataFrame:
 
 
 def _close_late(possessions: pl.DataFrame, games: pl.DataFrame) -> pl.DataFrame:
-    """Close late possessions with the columns of ``games``, in time order within a game."""
+    """Close late possessions with the columns of ``games``, in time order within a game.
+
+    Raises ``ValueError`` if any possession, late or not, is of a game that ``games`` lacks.
+    """
+    known = possessions["game_id"].is_in(games["game_id"].to_list())
+    _require(known, possessions, "a possession's game has no events")
     return (
         possessions.filter(_LATE_START & _CLOSE_START)
         .join(games, on="game_id", how="left")
@@ -59,20 +64,27 @@ def _close_late(possessions: pl.DataFrame, games: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def games_without_winner(events: pl.DataFrame) -> int:
+    """Number of games whose last recorded score is tied, so that the record names no winner.
+
+    ``events`` comes from ``read_events``. ``close_possessions`` leaves these games out.
+    """
+    return int((final_margins(events)["home_margin"] == 0).sum())
+
+
 def close_possessions(possessions: pl.DataFrame, events: pl.DataFrame) -> ClosePossessions:
     """Fourth-quarter possessions that start with 1 to 120 s left and within 8 points.
 
     The tables come from ``read_possessions`` and ``read_events``. ``start_s`` is in seconds left
     and ``margin`` in points, from the offense's side. ``won`` is the offense's result at the
-    game's last recorded score, overtime included. ``game`` codes are positions in the sorted game
-    IDs of ``events``. No shot is read.
+    game's last recorded score, overtime included. A game whose last recorded score is tied has no
+    winner, and its possessions are left out; ``games_without_winner`` counts such games. ``game``
+    codes are positions in the sorted game IDs of ``events``. No shot is read.
 
-    Raises ``ValueError``, naming the game, if a game's last recorded score is tied, or if a
-    possession's game is not in ``events`` or its defense is neither of that game's teams.
+    Raises ``ValueError``, naming the game, if a possession's game is not in ``events`` or a
+    possession's defense is neither of its game's teams.
     """
-    results = final_margins(events)
-    _require(results["home_margin"] != 0, results, "the last recorded score is tied")
-    games = _game_codes(events).join(results, on="game_id")
+    games = _game_codes(events).join(final_margins(events), on="game_id")
     rows = _close_late(possessions, games).with_columns(
         pl.when(pl.col("defense") == pl.col("away_team"))
         .then(pl.col("home_margin") > 0)
@@ -80,7 +92,8 @@ def close_possessions(possessions: pl.DataFrame, events: pl.DataFrame) -> CloseP
         .then(pl.col("home_margin") < 0)
         .alias("won")
     )
-    _require(rows["won"].is_not_null(), rows, "a possession's defense has no events in its game")
+    _require(rows["won"].is_not_null(), rows, "a possession's defense is not a team of its game")
+    rows = rows.filter(pl.col("home_margin") != 0)
     return ClosePossessions(
         start_s=rows["start_s"].to_numpy().astype(np.int64),
         margin=rows["start_margin"].to_numpy().astype(np.int64),
@@ -210,10 +223,14 @@ def late_sample(possessions: pl.DataFrame, events: pl.DataFrame, shots: pl.DataF
     (seconds), score (points) and outcome come from ``events``. Threes from 34 ft or farther are
     left out. ``game`` codes are positions in the sorted game IDs of ``events``.
 
+    A game whose last recorded score is tied is left out of ``possessions``, as in
+    ``close_possessions``, and counts in every other part.
+
     In ``dropped``, four counts cover only plays within 8 points: ``events_without_shot``,
     ``misses_without_rebound``, ``rebounds_at_zero`` and ``free_throws_without_foul``. The others
-    cover any margin: ``shots_without_event``, ``makes_with_wrong_score``,
-    ``possessions_with_two_records`` and ``games_without_possessions``.
+    cover any margin: ``shots_without_event``, ``attempts_without_team`` (which have no margin),
+    ``makes_with_wrong_score``, ``possessions_with_two_records``, ``games_without_possessions`` and
+    ``games_without_winner``.
 
     Raises ``ValueError``, naming the game, if the shot table uses an event number twice, and for
     the reasons given in ``close_possessions``.
@@ -223,6 +240,9 @@ def late_sample(possessions: pl.DataFrame, events: pl.DataFrame, shots: pl.DataF
     codes = _game_codes(events)
     fourth = _fourth_quarter(events, codes)
     attempts = _attempts(fourth)
+    # Technical, flagrant and clear-path free throws are in no rate.
+    can_count = pl.col("type").is_in(_FIELD_GOALS) | pl.col("action").is_in(_TRIP_CODES)
+    no_team = attempts.filter(can_count & pl.col("opponent").is_null())
     close = attempts.filter(pl.col("margin").abs() <= _CLOSE_POINTS)
 
     placed = shots.select(*key, "official_points", "shooter_id", "distance_ft", "y_ft").drop_nulls()
@@ -236,7 +256,7 @@ def late_sample(possessions: pl.DataFrame, events: pl.DataFrame, shots: pl.DataF
         (pl.col("official_points") == 3) & (pl.col("distance_ft") < _DEEP_FT)
     )
     free_throws = close.filter(
-        (pl.col("type") == _FREE_THROW) & pl.col("action").is_in(_FREE_THROWS)
+        (pl.col("type") == _FREE_THROW) & pl.col("action").is_in(_TRIP_CODES)
     )
     last_free_throws = free_throws.filter(pl.col("action").is_in(_LAST_OF_TRIP))
 
@@ -301,10 +321,12 @@ def late_sample(possessions: pl.DataFrame, events: pl.DataFrame, shots: pl.DataF
             ),
             "rebounds_at_zero": sum(rows.filter(at_zero).height for rows in misses.values()),
             "free_throws_without_foul": unexplained.height,
+            "attempts_without_team": no_team.height,
             "makes_with_wrong_score": scored.height - scored.filter(pl.col("right_step")).height,
             "possessions_with_two_records": possessions.filter(
                 _LATE_START & (pl.col("records") > 1)
             ).height,
             "games_without_possessions": silent_games.height,
+            "games_without_winner": games_without_winner(events),
         },
     )

@@ -43,7 +43,8 @@ class ClosePossessions:
     """Fourth-quarter possessions that start with 1 to 120 s left and within 8 points.
 
     ``start_s`` is in whole seconds left. ``margin`` is the offense's score minus the defense's
-    at the start, in points. ``won`` is whether the offense won the game, overtime included.
+    at the start, in points. ``won`` is whether the offense won the game, overtime included. Games
+    whose last recorded score is tied are left out.
     """
 
     start_s: NDArray[np.int64]
@@ -61,7 +62,8 @@ class LateSample:
     the shots behind p3, p3_must and p3_end; ``LateRates`` defines them. ``turnovers`` and
     ``seconds`` have one entry per close possession: its turnovers without shot-clock violations,
     and its length. ``foul_wait`` has the seconds from the start of a possession to the first
-    intentional foul, for each possession that has one.
+    intentional foul, for each possession that has one. These three include games whose last
+    recorded score is tied, and ``possessions`` does not, so their entries do not line up with it.
 
     ``dropped`` counts what the source files lack or contradict, with at most 120 s left in the
     fourth quarter:
@@ -75,11 +77,15 @@ class LateSample:
     - ``rebounds_at_zero``: such misses whose rebound is at a recorded 0 s.
     - ``free_throws_without_foul``: free throws "1 of 2" within 8 points with no foul behind them.
       They stay in ``ft``, but s2 and the waits cannot count their foul.
+    - ``attempts_without_team``: shots and free throws of a trip (technical, flagrant and
+      clear-path ones left out) with no known team. They have no margin and are in no rate.
     - ``makes_with_wrong_score``: made shots and free throws, at any margin, after which the
-      recorded score did not rise by their points for their own team only. They stay in the rates.
+      recorded score did not rise by their points for their own team only. This alone does not take
+      them out of the rates.
     - ``possessions_with_two_records``: possessions, at any margin, whose key holds two records.
       They stay in the sample.
     - ``games_without_possessions``: games in the event file with no possession in any period.
+    - ``games_without_winner``: games whose last recorded score is tied.
     """
 
     game_ids: NDArray[np.str_]

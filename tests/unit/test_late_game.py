@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -7,7 +8,7 @@ import numpy as np
 import polars as pl
 import pytest
 
-from hoopopt.data.late_game import close_possessions, late_sample
+from hoopopt.data.late_game import close_possessions, games_without_winner, late_sample
 from hoopopt.data.possessions import first_quarter_layout, read_events, read_possessions
 from hoopopt.data.schema import CANONICAL_SCHEMA
 from hoopopt.shots.adjusted import CORNER_BREAK_Y_FT
@@ -26,10 +27,12 @@ class Game:
     """A made-up game, written event by event in file order.
 
     Every event takes the margin before it from the side of its own team; without one the score
-    carries over. The home team wins unless ``winner`` says otherwise.
+    carries over. The home team wins unless ``winner`` says otherwise; None is a tied last score.
     """
 
-    def __init__(self, game_id: str = GAME, season: str = "2022-23", winner: str = HOME) -> None:
+    def __init__(
+        self, game_id: str = GAME, season: str = "2022-23", winner: str | None = HOME
+    ) -> None:
         self.game_id, self.season, self.winner = game_id, season, winner
         self.home, self.away = 100, 100
         self.events: list[dict[str, Any]] = []
@@ -160,8 +163,9 @@ class Game:
         return self
 
     def finished_events(self) -> list[dict[str, Any]]:
-        """The events, then a row in overtime that gives the winner the last word."""
-        end = Game(self.game_id, self.season).event(0, 13, self.winner, margin=2, period=5)
+        """The events, then a row in overtime with the game's last score."""
+        margin = 2 if self.winner else 0
+        end = Game(self.game_id, self.season).event(0, 13, self.winner, margin=margin, period=5)
         return [*self.events, end.events[0] | {"order": len(self.events), "event_id": 999}]
 
 
@@ -340,7 +344,7 @@ def test_the_foul_behind_free_throws() -> None:
     assert fouls(Game().foul(61, AWAY, 2).two_free_throws(60, HOME)) == 0
     assert fouls(Game().two_free_throws(60, HOME).foul(60, AWAY, 2)) == 0
     # Technical fouls in between are skipped; a foul of no known team is no one's.
-    for code in (11, 16, 17, 18, 32):
+    for code in (11, 12, 13, 16, 17, 18, 19, 25, 30, 32):
         g = Game().foul(60, AWAY, 2).foul(60, AWAY, code).free_throw(60, HOME, 16)
         assert fouls(g.two_free_throws(60, HOME)) == 1, code
     assert fouls(Game().foul(60, AWAY, 2).foul(60, None, 1).two_free_throws(60, HOME)) == 1
@@ -553,16 +557,37 @@ def test_winner_is_the_offenses_result() -> None:
         assert np.array_equal(getattr(sample.possessions, name), getattr(close, name))
 
 
-def test_a_game_without_a_winner_is_an_error() -> None:
-    good = Game().event(60, TURNOVER, HOME).possession(HOME, 60, 50, 0)
-    tied = Game(GAME_2).event(60, TURNOVER, HOME).possession(HOME, 60, 50, 0)
-    possessions, events, _ = _tables(good, tied)
-    last = (pl.col("game_id") == GAME_2) & (pl.col("period") == 5)
-    events = events.with_columns(
-        pl.when(last).then("away_after").otherwise("home_after").alias("home_after")
-    )
-    with pytest.raises(ValueError, match=f"tied.*{GAME_2}"):
-        close_possessions(possessions, events)
+def test_a_tied_last_score_leaves_the_game_out_of_the_possessions_only() -> None:
+    def game(game_id: str, winner: str | None) -> Game:
+        g = _fouled(50, AWAY, 1, Game(game_id, winner=winner).shot(60, HOME, 2, margin=0))
+        g.shot(45, HOME, 3, margin=0).rebound(44, HOME)
+        return g.possession(HOME, 55, 50, 3, turnovers=1).possession(AWAY, 50, 45, -3)
+
+    games = [game(GAME, None), game(GAME_2, AWAY), game(GAME_3, None)]
+    possessions, events, shots = _tables(*games)
+    close = close_possessions(possessions, events)
+    assert (list(close.game), list(close.won)) == ([1, 1], [False, True])
+    assert games_without_winner(events) == 2
+    sample = late_sample(possessions, events, shots)
+    assert list(sample.possessions.game) == [1, 1]
+    assert sample.dropped["games_without_winner"] == 2
+    assert sample.dropped["games_without_possessions"] == 0
+    # Every rate still uses all three games.
+    for part in (sample.trials["p2"], sample.trials["r3"], sample.threes["p3"], sample.foul_wait):
+        assert list(part.game) == [0, 1, 2]
+    for part in (sample.trials["ft"], sample.turnovers, sample.seconds):
+        assert list(part.game) == [0, 0, 1, 1, 2, 2]
+    assert list(sample.turnovers.value) == [1, 0] * 3
+
+    nobody = close_possessions(*_tables(games[0])[:2])
+    assert len(nobody.won) == 0 and nobody.won.dtype == np.bool_
+
+
+def test_a_tie_before_overtime_has_a_winner() -> None:
+    # The second game of the fixture is 4-4 after the fourth quarter and ends 5-7.
+    events = read_events(FIXTURES / "nbastats_small.csv")
+    assert games_without_winner(events) == 0
+    assert games_without_winner(events.filter(pl.col("period") <= 4)) == 1
 
 
 def test_a_possession_of_an_unknown_game_or_team_is_an_error() -> None:
@@ -570,8 +595,42 @@ def test_a_possession_of_an_unknown_game_or_team_is_an_error() -> None:
     possessions, events, _ = _tables(g)
     with pytest.raises(ValueError, match=GAME_2):
         close_possessions(possessions.with_columns(pl.lit(GAME_2).alias("game_id")), events)
+    third_team = possessions.with_columns(pl.lit("TMZ").alias("defense"))
     with pytest.raises(ValueError, match=GAME):
-        close_possessions(possessions.with_columns(pl.lit("TMZ").alias("defense")), events)
+        close_possessions(third_team, events)
+    with pytest.raises(ValueError, match=GAME):  # a tied game's teams are checked too
+        close_possessions(third_team, _tables(Game(winner=None).event(60, TURNOVER, HOME))[1])
+
+
+@pytest.mark.parametrize("start", [60, 600])
+def test_an_unknown_game_is_an_error_before_any_array_is_built(start: int) -> None:
+    known = Game().event(60, TURNOVER, HOME).possession(HOME, 60, 50, 0)
+    unknown = Game(GAME_2).possession(HOME, start, 50, 0)
+    possessions, events, shots = _tables(known, unknown)
+    events = events.filter(pl.col("game_id") == GAME)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # a missing code cast to a whole number would warn
+        with pytest.raises(ValueError, match=GAME_2):
+            late_sample(possessions, events, shots)
+        with pytest.raises(ValueError, match=GAME_2):
+            close_possessions(possessions, events)
+
+
+def test_attempts_with_no_known_team_are_counted() -> None:
+    g = Game()
+    for _ in range(2):
+        g.shot(60, HOME, 2, made=True, margin=0).shot(60, HOME, 3).rebound(59, HOME)
+        g.free_throw(50, HOME, 10)
+    g.free_throw(50, HOME, 16).shot(130, HOME, 2).shot(60, HOME, 2, period=5)
+    assert _sample(g).dropped["attempts_without_team"] == 0
+    for e in (*g.events[:4], *g.events[-3:]):
+        e["team"] = None
+    g.events[1]["team"] = "TMZ"  # neither side
+    sample = _sample(g)
+    # A two, a three and a free throw; code 16, 130 s and overtime never count.
+    assert sample.dropped["attempts_without_team"] == 3
+    assert _values(sample, "p2") == _values(sample, "ft") == _values(sample, "r3") == [1]
+    assert _threes(sample)["p3"] == [False]
 
 
 def test_game_without_possessions_keeps_its_events() -> None:
@@ -631,13 +690,9 @@ def test_wrong_score_steps_count_at_any_margin() -> None:
 
 def test_wrong_score_steps_agree_with_the_layout_check() -> None:
     events = read_events(FIXTURES / "nbastats_score_steps.csv")
-    untied = events.group_by("game_id").agg(
-        (pl.col("home_after") != pl.col("away_after")).sort_by("order").last().alias("untied")
-    )
-    events = events.join(untied.filter("untied"), on="game_id", how="semi")
     none = pl.DataFrame(schema=POSSESSION_SCHEMA)
     expected = first_quarter_layout(none, events)["score_steps_wrong"]
-    assert expected == 9
+    assert expected == 10
     late = events.with_columns(pl.lit(4, pl.Int64).alias("period"), pl.col("seconds_left") - 600)
     shots = pl.DataFrame(schema=CANONICAL_SCHEMA)
     assert late_sample(none, late, shots).dropped["makes_with_wrong_score"] == expected
@@ -653,9 +708,11 @@ def test_every_count_is_present_and_whole() -> None:
         "misses_without_rebound": 0,
         "rebounds_at_zero": 0,
         "free_throws_without_foul": 0,
+        "attempts_without_team": 0,
         "makes_with_wrong_score": 0,
         "possessions_with_two_records": 0,
         "games_without_possessions": 1,
+        "games_without_winner": 0,
     }
     assert all(type(n) is int for n in sample.dropped.values())
 
