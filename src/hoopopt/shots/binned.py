@@ -95,8 +95,10 @@ def fit_bins(
 ) -> BinTable:
     """Fit per-bin make rates with an empirical-Bayes beta smoother.
 
-    The prior mean of bin ``i`` is the pooled make rate over bins ``i - window_bins`` to
-    ``i + window_bins`` (the bin itself included), worth ``prior_strength`` pseudo-attempts.
+    The prior mean of bin ``i`` is the pooled neighbour rate, Jeffreys-adjusted:
+    ``(pooled_makes + 0.5) / (pooled_attempts + 1)`` over bins ``i - window_bins`` to
+    ``i + window_bins`` (the bin itself included), so it is never exactly 0 or 1. It is worth
+    ``prior_strength`` pseudo-attempts.
     The posterior is ``Beta(makes + k*m, attempts - makes + k*(1-m))``; its mean is the
     smoothed rate and its quantiles are the credible bounds. A bin whose window has no
     attempts gets NaN smoothed rate and bounds. ``supported`` means ``attempts >= min_support``.
@@ -118,7 +120,7 @@ def fit_bins(
     raw = np.full(n_bins, np.nan)
     np.divide(makes, attempts, out=raw, where=attempts > 0)
     prior = np.full(n_bins, np.nan)
-    np.divide(win_m, win_a, out=prior, where=win_a > 0)
+    np.divide(win_m + 0.5, win_a + 1.0, out=prior, where=win_a > 0)
 
     smoothed = np.full(n_bins, np.nan)
     cred_low = np.full(n_bins, np.nan)

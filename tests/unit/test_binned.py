@@ -58,6 +58,8 @@ def test_support_limit_requires_contiguity() -> None:
         [np.full(300, 30.5), np.full(250, 31.5), np.full(199, 32.5), np.full(500, 33.5)]
     )
     t = fit_bins(d, np.zeros(d.size, bool), min_support=200)
+    assert np.all(np.isfinite(t.cred_low[t.supported]))
+    assert np.all(np.isfinite(t.cred_high[t.supported]))
     assert support_limit_ft(t, start_ft=30.0) == 32.0
     assert max_supported_line_ft(t, start_ft=30.0) == 31.0
 
@@ -96,3 +98,30 @@ def test_cluster_bootstrap_wider_than_iid_when_games_correlate() -> None:
     by_game = bootstrap_bin_rates(s.distance_ft, s.made, s.game, n_boot=200, seed=1)[:, 2]
     iid = bootstrap_bin_rates(s.distance_ft, s.made, np.arange(len(s)), n_boot=200, seed=1)[:, 2]
     assert np.nanstd(by_game) > 1.2 * np.nanstd(iid)
+
+
+def test_all_miss_window_has_finite_bounds() -> None:
+    # 300 misses at 60 ft fill overflow bin 50; its window pools 300 attempts, 0 makes.
+    # prior m = (0 + 0.5) / (300 + 1) = 0.5/301
+    # alpha = 0 + 20 * 0.5/301 = 10/301; beta = 300 + 20 - 10/301; alpha + beta = 320
+    # smoothed = alpha / 320 = 1 / (32 * 301) = 1/9632
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        t = fit_bins(np.full(300, 60.0), np.zeros(300, bool))
+    assert t.prior_mean[50] == pytest.approx(0.5 / 301)
+    assert t.smoothed_rate[50] == pytest.approx(1 / 9632)
+    assert np.isfinite(t.cred_low[50]) and np.isfinite(t.cred_high[50])
+    assert 0 <= t.cred_low[50] <= t.smoothed_rate[50] <= t.cred_high[50] < 1
+
+
+def test_all_make_window_has_finite_bounds() -> None:
+    # Mirror case: pooled 300 attempts, 300 makes. m = 300.5/301.
+    # alpha = 300 + 20 * 300.5/301 = 320 - 10/301; beta = 10/301; alpha + beta = 320
+    # smoothed = 1 - (10/301)/320 = 1 - 1/9632
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        t = fit_bins(np.full(300, 60.0), np.ones(300, bool))
+    assert t.prior_mean[50] == pytest.approx(300.5 / 301)
+    assert t.smoothed_rate[50] == pytest.approx(1 - 1 / 9632)
+    assert np.isfinite(t.cred_low[50]) and np.isfinite(t.cred_high[50])
+    assert 0 < t.cred_low[50] <= t.smoothed_rate[50] <= t.cred_high[50] <= 1
