@@ -1,0 +1,8 @@
+id: nba_2025_26+4pt32+5pt36+6pt40
+version: "2025-26"
+base: nba_2025_26
+zones:
+  - {points: 4, radius_ft: 32.0}
+  - {points: 5, radius_ft: 36.0}
+  - {points: 6, radius_ft: 40.0}
+boundary_tolerance_ft: 0.5
