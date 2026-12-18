@@ -76,7 +76,8 @@ def read_possessions(path: str | Path) -> pl.DataFrame
 def read_events(path: str | Path) -> pl.DataFrame
     # one row per event in file order:
     # season, game_id, event_id, order, period, seconds_left, type, action, team (abbreviation or
-    # null), is_miss (bool), home_team, away_team, home_before, away_before, home_after, away_after
+    # null), is_miss (bool), points (what the attempt is worth: 1 for a free throw, 3 for a shot whose
+    # text says 3PT, 2 for any other shot, null for every other event), home_team, away_team, home_before, away_before, home_after, away_after
 def final_margins(events: pl.DataFrame) -> pl.DataFrame   # game_id, home_team, away_team, home_margin
 def first_quarter_layout(possessions: pl.DataFrame, events: pl.DataFrame) -> dict[str, int | float]
 ```
@@ -114,7 +115,7 @@ def test_new_pins_do_not_enter_the_calibration_filter(): ...    # source == "nba
 
 - [ ] **Step 3:** Run `uv run pytest tests/unit/test_possessions.py -q`. Expected: FAIL, no module.
 - [ ] **Step 4:** Add the ten pins, add both sources to `SUBDIR` in `fetch_data.py`, and write `possessions.py`. Reuse `adapters._read_csv_bytes`. A key (game, period, defense, start, end) whose rows differ is one possession with its first record if start = end, with the number of records in a `records` column; a longer one raises `ValueError`.
-- [ ] **Step 5:** `first_quarter_layout` filters both tables to period 1 before anything else and returns: `possessions`, `games`, `teams_unknown`, `clock_backward` (events whose clock rises in file order), `chain_breaks` (possessions whose start differs from the previous end), `margin_agreement` (share of start margins equal to a running score at that second), `scores_unread`.
+- [ ] **Step 5:** `first_quarter_layout` filters both tables to period 1 before anything else and returns: `possessions`, `games`, `teams_unknown`, `clock_backward` (events whose clock rises in file order), `chain_breaks` (possessions whose start differs from the previous end), `margin_agreement` (share of start margins equal to a running score at that second), `score_steps_wrong` (makes after which the recorded score did not rise by the make's points for its own team, and only that).
 - [ ] **Step 6:** Write the `data`-marked test over all five seasons, on that function only: `teams_unknown == 0`, `clock_backward == 0`, `margin_agreement >= 0.99`, `games` equal to 1,080 for 2020-21, 1,228 for 2023-24 (0022301177 and 0022301195 have no possessions in the source) and 1,230 for the rest. If a season fails, stop and report; do not loosen the test.
 - [ ] **Step 7:** Run `uv run python experiments/multi_point/fetch_data.py`, then all checks: `uv run pytest -q`, `uv run ruff check`, `uv run ruff format --check`, `uv run mypy src`, `uv lock --check`.
 - [ ] **Step 8:** Describe the new files in `DATA_SOURCES.md` (what they hold, the pin commit, 115 MB for five seasons, the two layout facts above). Commit: `Read possessions and play-by-play events from pinned files`.
@@ -185,7 +186,7 @@ def test_winner_is_the_offenses_result(): ...
 ```
 
 - [ ] **Step 2:** Run them. Expected: FAIL, no module.
-- [ ] **Step 3:** Implement, following Readings 1 to 11. Solve the move with `scipy.optimize.brentq` on log-odds in [-10, 10]. Every filter uses the score before the event. `dropped` counts unmatched shots, misses with no rebound, rebounds at 0 s, possession keys with two records, games without possessions, and makes whose score did not change.
+- [ ] **Step 3:** Implement, following Readings 1 to 11. Solve the move with `scipy.optimize.brentq` on log-odds in [-10, 10]. Every filter uses the score before the event. `dropped` counts unmatched shots, misses with no rebound, rebounds at 0 s, possession keys with two records, games without possessions, and makes whose recorded score step is wrong (not the make's points, to its own team).
 - [ ] **Step 4:** Run the tests, then all checks, then the same on Python 3.11. Expected: pass.
 - [ ] **Step 5:** Commit: `Measure late-game rates from possessions and events`.
 
