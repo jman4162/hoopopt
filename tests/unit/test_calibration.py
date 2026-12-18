@@ -464,7 +464,7 @@ def _e_ref_spread(s: ShotArrays, design: AdjustedDesign, cluster: NDArray[Any]) 
     return float(draws.e_ref[:, 0].std())
 
 
-def test_player_clusters_give_a_different_interval() -> None:
+def test_player_clusters_spread_e_ref_wider_than_games() -> None:
     # Which players are drawn moves the median shooter more than which games are.
     s, design = _threes(n_games=600, n_shooters=40, skill_sd=0.4, seed=6)
     assert _e_ref_spread(s, design, s.shooter) > 1.5 * _e_ref_spread(s, design, s.game)

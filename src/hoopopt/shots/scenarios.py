@@ -16,20 +16,19 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from hoopopt.shots.calibration import rate_just_beyond
+from hoopopt.shots.calibration import BASE_FT, rate_just_beyond
 
-BASE_FT = 33.5
 WHAT_IF_EXPONENTS: Mapping[str, float] = {"optimistic": 1.0, "central": 2.0, "pessimistic": 4.0}
 
 
 def what_if_rate(
     distance_ft: ArrayLike, *, rate_at_base: float, exponent: float, base_ft: float = BASE_FT
 ) -> NDArray[np.float64]:
-    """Make probability ``rate_at_base * (base_ft / distance_ft) ** exponent``.
+    """What-if make probability: ``rate_at_base * (base_ft / distance_ft) ** exponent``.
 
     ``distance_ft`` and ``base_ft`` are in feet, and ``rate_at_base`` is the shooter's make
-    probability at ``base_ft``. With exponent 2 the rate falls as a fixed-size target does when
-    the spread of shots grows in proportion to distance. The result has the shape of
+    probability at ``base_ft``. Exponent 2 is the rate at which a fixed-size target gets harder to
+    hit when the spread of shots grows in proportion to distance. The result has the shape of
     ``distance_ft``. Raises ``ValueError`` for a distance under ``base_ft``, where the fitted
     curve applies, for a ``rate_at_base`` outside [0, 1] and for a negative or infinite
     ``exponent``.

@@ -109,11 +109,12 @@ def test_paired_difference_interval_is_order_statistics_of_the_draws() -> None:
         [1.0, 1.0, 1.0, 0.0], [0.0] * 4, ["a", "a", "a", "b"], n_boot=40, seed=4
     )
     assert (draw.estimate, draw.low, draw.high) == (0.75, 0.0, 1.0)
-    singles = {
-        paired_difference([1.0, 1.0, 1.0, 0.0], [0.0] * 4, [7, 7, 7, 2], n_boot=1, seed=seed).low
-        for seed in range(30)
-    }
-    assert singles == {0.0, 0.75, 1.0}
+    # With two draws the bounds are the draws themselves; interpolation would fall in between.
+    bounds = set()
+    for seed in range(30):
+        got = paired_difference([1.0, 1.0, 1.0, 0.0], [0.0] * 4, [7, 7, 7, 2], n_boot=2, seed=seed)
+        bounds |= {got.low, got.high}
+    assert bounds == {0.0, 0.75, 1.0}
 
 
 def test_paired_difference_is_reproducible_and_seed_sensitive() -> None:
@@ -169,22 +170,20 @@ def test_bands_are_half_open_and_shots_outside_them_are_ignored() -> None:
 
 
 def test_band_bounds_are_order_statistics_and_count_as_inside() -> None:
-    # Draw k makes the first k of 40 shots: the simulated makes are 1, 2, ..., 40.
-    draws = [
-        (np.arange(40) < k).astype(np.float64) for k in np.random.default_rng(0).permutation(41)
-    ]
-    draws = [p for p in draws if p.sum() > 0]
-    distance = np.full(40, 30.0)
+    # Draw k makes the first k of 50 shots: the simulated makes are 1, 2, ..., 50.
+    order = np.random.default_rng(0).permutation(np.arange(1, 51))
+    draws = [(np.arange(50) < k).astype(np.float64) for k in order]
+    distance = np.full(50, 30.0)
     inside = {}
-    for observed in (0, 1, 2, 38, 39, 40):
-        made = np.arange(40) < observed
+    for observed in (0, 1, 2, 3, 48, 49, 50):
+        made = np.arange(50) < observed
         (check,) = band_reliability(distance, made, draws, bands_ft=[(28.0, 32.0)], seed=1)
-        # ceil(0.025 * 40) = 1 and ceil(0.975 * 40) = 39.
-        assert (check.predicted_low, check.predicted_high) == (1, 39)
-        assert check.expected == pytest.approx(20.5)
+        # ceil(0.025 * 50) = ceil(1.25) = 2 and ceil(0.975 * 50) = ceil(48.75) = 49.
+        assert (check.predicted_low, check.predicted_high) == (2, 49)
+        assert check.expected == pytest.approx(25.5)
         assert check.observed == observed
         inside[observed] = check.inside
-    assert inside == {0: False, 1: True, 2: True, 38: True, 39: True, 40: False}
+    assert [k for k, within in inside.items() if within] == [2, 3, 48, 49]
 
 
 def test_band_interval_covers_both_chance_and_the_spread_of_the_draws() -> None:

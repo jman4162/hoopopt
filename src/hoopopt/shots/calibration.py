@@ -22,6 +22,7 @@ from hoopopt.shots.adjusted import (
 )
 
 BEYOND = math.inf
+BASE_FT = 33.5  # feet; the modeled rate here is where the what-if curves start
 
 _VALUE_TOL = 1e-12  # points; a value this close above the target counts as equal to it
 _SHARE_TOL = 1e-12  # a share of draws this close below q is put down to rounding
@@ -174,7 +175,7 @@ def shooter_curves(
     radii_ft: ArrayLike,
     quantiles: Sequence[float] = (0.5, 0.9),
     weight: ArrayLike | None = None,
-    base_ft: float = 33.5,
+    base_ft: float = BASE_FT,
 ) -> ShooterCurves:
     """Make-rate curves and benchmark value of the reference shooters.
 
@@ -297,7 +298,7 @@ def bootstrap_calibration(
     quantiles: Sequence[float] = (0.5, 0.9),
     n_boot: int,
     seed: int,
-    base_ft: float = 33.5,
+    base_ft: float = BASE_FT,
 ) -> CalibrationDraws:
     """Refit the model and recompute the reference shooters on ``n_boot`` cluster resamples.
 
