@@ -154,8 +154,18 @@ def read_nba_shotdetail(path: str | Path) -> pl.DataFrame:
     )
 
 
-def _div10_matches_distance_better(df: pl.DataFrame, src_x: pl.Series, src_y: pl.Series) -> bool:
-    """True if reading LOC_X/LOC_Y as feet/10 reproduces SHOT_DISTANCE better than as feet."""
+_MIN_SCALE_AGREEMENT = 0.99
+
+
+def _is_div10_scale(df: pl.DataFrame, src_x: pl.Series, src_y: pl.Series, name: str) -> bool:
+    """True if LOC_X/LOC_Y are feet/10, False if feet, judged against SHOT_DISTANCE.
+
+    Raises ``ValueError`` when the better reading reproduces fewer than 99% of the
+    SHOT_DISTANCE values, or when the two readings agree equally often. An empty file
+    has no evidence and is read as feet.
+    """
+    if df.height == 0:
+        return False
     target = df["SHOT_DISTANCE"].cast(pl.Float64).to_numpy()
     sx, sy = src_x.to_numpy(), src_y.to_numpy()
 
@@ -165,6 +175,12 @@ def _div10_matches_distance_better(df: pl.DataFrame, src_x: pl.Series, src_y: pl
 
     plain = agreement(sx, sy - 5.25)
     scaled = agreement(sx * 10, (sy - 5.25) * 10 - 5.25)
+    if max(plain, scaled) < _MIN_SCALE_AGREEMENT or plain == scaled:
+        raise ValueError(
+            f"{name}: cannot determine the LOC_X/LOC_Y scale from SHOT_DISTANCE "
+            f"(agreement as feet {plain:.4f}, as feet/10 {scaled:.4f}; need one reading "
+            f"at or above {_MIN_SCALE_AGREEMENT} and clearly ahead)"
+        )
     return scaled > plain
 
 
@@ -175,8 +191,8 @@ def read_domsamangy(path: str | Path) -> pl.DataFrame:
     ``x_ft = -LOC_X`` and ``y_ft = LOC_Y - 5.25``. Two files (NBA_2021, NBA_2022) store
     the coordinates ten times smaller and not mirrored (``x_ft = 10 * LOC_X``,
     ``y_ft = 10 * (LOC_Y - 5.25) - 5.25``); the scale is chosen per file by which reading
-    reproduces the SHOT_DISTANCE column. ``event_id`` is null because
-    the source has no GAME_EVENT_ID.
+    reproduces the SHOT_DISTANCE column (a file where neither does raises ``ValueError``).
+    ``event_id`` is null because the source has no GAME_EVENT_ID.
     """
     p = Path(path)
     df = pl.read_csv(io.BytesIO(_read_csv_bytes(p)), infer_schema_length=0)
@@ -185,7 +201,7 @@ def read_domsamangy(path: str | Path) -> pl.DataFrame:
     n = df.height
     x, y = (-src_x).to_numpy(), (src_y - 5.25).to_numpy()
     units = "ft_baseline_origin_mirrored_x"
-    if _div10_matches_distance_better(df, src_x, src_y):
+    if _is_div10_scale(df, src_x, src_y, p.name):
         # NBA_2021 and NBA_2022 store LOC_X as feet/10 (not mirrored) and LOC_Y as
         # baseline-feet/10 + 5.25. SHOT_DISTANCE cannot detect the x sign; the cross-source
         # test against nba_data (test_sources_agree_for_every_overlapping_season) pins it.

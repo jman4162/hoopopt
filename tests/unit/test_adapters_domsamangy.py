@@ -4,10 +4,17 @@ import io
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import polars as pl
 import pytest
 
-from hoopopt.data.adapters import _read_csv_bytes, read_domsamangy, read_nba_shotdetail, read_shots
+from hoopopt.data.adapters import (
+    _is_div10_scale,
+    _read_csv_bytes,
+    read_domsamangy,
+    read_nba_shotdetail,
+    read_shots,
+)
 
 KEY = ["game_id", "period", "period_seconds_left", "shooter_id", "made", "official_points"]
 
@@ -144,11 +151,56 @@ def test_domsamangy_detects_ten_times_smaller_coordinates(tmp_path: Path) -> Non
 
 @pytest.mark.data
 def test_domsamangy_distance_column_matches_for_every_season(require_raw: Any) -> None:
-    import numpy as np
-
     for yr in range(2021, 2026):
         (p,) = require_raw(f"domsamangy/NBA_{yr}_Shots.csv.zip")
         df = read_domsamangy(p)
         raw = pl.read_csv(io.BytesIO(_read_csv_bytes(p)), infer_schema_length=0)
         floors = np.floor(df["distance_ft"].to_numpy() + 1e-9)
         assert (floors == raw["SHOT_DISTANCE"].cast(pl.Float64).to_numpy()).all(), yr
+
+
+def _scale_frame(x_ft: list[float], y_ft: list[float], *, div10: bool) -> pl.DataFrame:
+    """In-memory LOC_X/LOC_Y/SHOT_DISTANCE columns in feet or feet/10 form."""
+    dist = [float(int(np.hypot(x, y))) for x, y in zip(x_ft, y_ft, strict=True)]
+    if div10:
+        loc_x = [x / 10 for x in x_ft]
+        loc_y = [(y + 5.25) / 10 + 5.25 for y in y_ft]
+    else:
+        loc_x = [-x for x in x_ft]
+        loc_y = [y + 5.25 for y in y_ft]
+    return pl.DataFrame({"LOC_X": loc_x, "LOC_Y": loc_y, "SHOT_DISTANCE": dist})
+
+
+_XS = [3.0, -12.0, 20.0, 5.0, -8.0]
+_YS = [2.0, 15.0, 22.0, 30.0, 33.0]
+
+
+def _detect(df: pl.DataFrame) -> bool:
+    return _is_div10_scale(df, df["LOC_X"], df["LOC_Y"], "NBA_test.csv")
+
+
+def test_scale_detector_plain_and_div10() -> None:
+    assert _detect(_scale_frame(_XS, _YS, div10=False)) is False
+    assert _detect(_scale_frame(_XS, _YS, div10=True)) is True
+
+
+def test_scale_detector_empty_file_is_plain() -> None:
+    assert _detect(_scale_frame([], [], div10=False)) is False
+
+
+def test_scale_detector_raises_when_neither_reading_matches() -> None:
+    df = _scale_frame(_XS, _YS, div10=False).with_columns(pl.col("SHOT_DISTANCE") + 7)
+    with pytest.raises(ValueError, match=r"NBA_test\.csv.*feet 0\.0000.*feet/10 0\.0000"):
+        _detect(df)
+
+
+def test_scale_detector_raises_below_threshold_even_if_one_reading_leads() -> None:
+    df = _scale_frame(_XS, _YS, div10=False)
+    bad = df.with_columns(
+        pl.when(pl.int_range(pl.len()) == 0)
+        .then(99.0)
+        .otherwise(pl.col("SHOT_DISTANCE"))
+        .alias("SHOT_DISTANCE")
+    )
+    with pytest.raises(ValueError, match="cannot determine"):
+        _detect(bad)
