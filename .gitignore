@@ -3,7 +3,7 @@
 hoopopt_spec_v0.1.md
 
 # Raw data is never committed
-data/
+/data/
 runs/
 
 # Python
