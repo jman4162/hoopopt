@@ -1,0 +1,49 @@
+[project]
+name = "hoopopt"
+version = "0.1.0.dev0"
+description = "Research package for studying basketball scoring rules."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+authors = [{ name = "John Hodge" }]
+dependencies = ["numpy>=1.26", "scipy>=1.11", "pyyaml>=6.0"]
+
+[project.optional-dependencies]
+data = ["polars>=1.0", "pyarrow>=15"]
+model = ["scikit-learn>=1.4"]
+plot = ["matplotlib>=3.8"]
+
+[dependency-groups]
+dev = ["pytest>=8", "hypothesis>=6.100", "ruff>=0.6", "mypy>=1.10", "types-PyYAML"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/hoopopt"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["docs", ".superpowers"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "NPY", "SIM"]
+
+[tool.mypy]
+python_version = "3.11"
+disallow_untyped_defs = true
+
+[[tool.mypy.overrides]]
+module = ["hoopopt.geometry", "hoopopt.rules", "hoopopt.rulesets.*"]
+strict = true
+
+[[tool.mypy.overrides]]
+module = ["scipy.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = ["data: needs pinned raw files under data/raw (skipped when absent)"]

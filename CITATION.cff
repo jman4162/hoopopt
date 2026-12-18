@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "hoopopt"
+type: software
+version: 0.1.0.dev0
+license: Apache-2.0
+repository-code: "https://github.com/jman4162/hoopopt"
+authors:
+  - family-names: Hodge
+    given-names: John
