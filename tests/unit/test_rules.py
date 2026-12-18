@@ -1,8 +1,11 @@
+from dataclasses import replace
+from pathlib import Path
+
 import numpy as np
 import pytest
 
 from hoopopt import RadialZone, nba_2025_26
-from hoopopt.rules import RuleSetError, load_ruleset
+from hoopopt.rules import RuleSet, RuleSetError, load_ruleset
 
 C = nba_2025_26()
 M = C.with_zones(RadialZone(4, 32.0), RadialZone(5, 36.0), RadialZone(6, 40.0))
@@ -97,8 +100,6 @@ def test_non_finite_zone_radius_rejected(radius: float) -> None:
 
 @pytest.mark.parametrize("tol", [float("nan"), float("inf"), -0.1, True])
 def test_bad_boundary_tolerance_rejected(tol: float) -> None:
-    from dataclasses import replace
-
     with pytest.raises(RuleSetError):
         replace(C, boundary_tolerance_ft=tol)
 
@@ -156,3 +157,63 @@ def test_load_without_id_derives_it_from_zones(tmp_path) -> None:  # type: ignor
 def test_load_rejects_control_id_with_zones(tmp_path) -> None:  # type: ignore[no-untyped-def]
     with pytest.raises(RuleSetError, match="control id"):
         load_ruleset(_yaml(tmp_path, "id: nba_2025_26\nzones: [{points: 4, radius_ft: 32.0}]\n"))
+
+
+REF_YAML = (
+    Path(__file__).resolve().parents[2] / "configs" / "rulesets" / "nba_reference_32_36_40.yaml"
+)
+
+
+def test_with_zones_on_a_zoned_ruleset_names_only_the_new_zones() -> None:
+    ref = load_ruleset(REF_YAML)
+    r = ref.with_zones(RadialZone(4, 30.0))
+    assert r.zones == (RadialZone(4, 30.0),)
+    assert r.id == "nba_2025_26+4pt30"
+    assert M.with_zones(RadialZone(4, 30.0), RadialZone(5, 34.0)).id == "nba_2025_26+4pt30+5pt34"
+    assert ref.base_id == M.base_id == C.base_id == "nba_2025_26"
+
+
+def test_with_zones_and_no_zones_gives_the_base_id() -> None:
+    plain = M.with_zones()
+    assert plain.zones == () and plain.id == "nba_2025_26"
+    assert load_ruleset(REF_YAML).with_zones().id == "nba_2025_26"
+
+
+def test_base_id_of_a_directly_built_zoned_ruleset() -> None:
+    zones = (RadialZone(4, 32.0), RadialZone(5, 36.0))
+    derived = RuleSet(
+        id="nba_2025_26+4pt32+5pt36",
+        version="2025-26",
+        court=C.court,
+        three_point=C.three_point,
+        zones=zones,
+    )
+    assert derived.base_id == "nba_2025_26"
+    assert derived.with_zones(RadialZone(4, 30.0)).id == "nba_2025_26+4pt30"
+    named = replace(derived, id="exp1", base_id="")
+    assert named.base_id == "exp1" and named.with_zones().id == "exp1"
+
+
+def test_named_ruleset_derives_new_ids_from_its_base(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    named = load_ruleset(_yaml(tmp_path, "id: mine\nzones: [{points: 4, radius_ft: 32.0}]\n"))
+    assert named.id == "mine" and named.base_id == "nba_2025_26"
+    assert named.with_zones(RadialZone(4, 30.0)).id == "nba_2025_26+4pt30"
+    assert named.with_zones().id == "nba_2025_26"
+
+
+def test_control_id_with_zones_rejected_on_every_construction_path() -> None:
+    z = RadialZone(4, 32.0)
+    with pytest.raises(RuleSetError, match="control id"):
+        C.with_zones(z, id="nba_2025_26")
+    with pytest.raises(RuleSetError, match="control id"):
+        replace(C, zones=(z,))
+    with pytest.raises(RuleSetError, match="control id"):
+        RuleSet(
+            id="nba_2025_26",
+            version="2025-26",
+            court=C.court,
+            three_point=C.three_point,
+            zones=(z,),
+        )
+    # Without zones the control id stays legal, so the control rule set itself still builds.
+    assert M.with_zones(id="nba_2025_26").id == "nba_2025_26"

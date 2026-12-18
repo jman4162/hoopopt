@@ -19,6 +19,10 @@ class RuleSetError(ValueError):
     """Raised for an invalid rule set or rule-set file."""
 
 
+CONTROL_ID = "nba_2025_26"
+"""Id of the unmodified NBA rule set. A rule set with zones may never carry it."""
+
+
 def _is_real(value: object) -> bool:
     """True for a real number other than a bool."""
     return isinstance(value, numbers.Real) and not isinstance(value, bool)
@@ -44,6 +48,14 @@ class RadialZone:
 
 @dataclass(frozen=True)
 class RuleSet:
+    """A court, a three-point line and optional radial zones worth more points.
+
+    ``base_id`` names the zoneless rule set this one extends; :meth:`with_zones` builds
+    derived ids from it. Left empty, it is taken from ``id``: a zone suffix that matches
+    ``zones`` (``+4pt32`` and so on) is stripped, and any other id is used as it is. No
+    rule set with zones may use the control id ``nba_2025_26``.
+    """
+
     id: str
     version: str
     court: Court
@@ -55,8 +67,15 @@ class RuleSet:
     touch_line: Literal["lower_value"] = "lower_value"
     eligibility: Literal["full_court"] = "full_court"
     boundary_tolerance_ft: float = 0.5
+    base_id: str = ""
 
     def __post_init__(self) -> None:
+        if self.zones and self.id == CONTROL_ID:
+            raise RuleSetError(f"a rule set with zones cannot use the control id {CONTROL_ID!r}")
+        if not self.base_id:
+            suffix = _zone_suffix(self.zones)
+            base = self.id[: -len(suffix)] if suffix and self.id.endswith(suffix) else self.id
+            object.__setattr__(self, "base_id", base or self.id)
         tol = self.boundary_tolerance_ft
         if not _is_real(tol) or not math.isfinite(tol) or tol < 0:
             raise RuleSetError(f"boundary_tolerance_ft must be finite and >= 0, got {tol!r}")
@@ -112,14 +131,19 @@ class RuleSet:
             return np.asarray(gap <= self.boundary_tolerance_ft, dtype=np.bool_)
 
     def with_zones(self, *zones: RadialZone, id: str | None = None) -> RuleSet:
+        """A copy with exactly ``zones``, replacing any this rule set has.
+
+        Without ``id``, the copy is named ``base_id`` plus its zones, e.g.
+        ``nba_2025_26+4pt32``, or ``base_id`` alone when ``zones`` is empty.
+        """
         if id is None:
-            id = _zoned_id(self.id, zones)
+            id = self.base_id + _zone_suffix(zones)
         return replace(self, id=id, zones=tuple(zones))
 
 
-def _zoned_id(base_id: str, zones: tuple[RadialZone, ...]) -> str:
-    """Id for ``base_id`` plus ``zones``, e.g. ``nba_2025_26+4pt32+5pt36``."""
-    return base_id + "".join(f"+{z.points}pt{z.radius_ft:g}" for z in zones)
+def _zone_suffix(zones: tuple[RadialZone, ...]) -> str:
+    """Id suffix for ``zones``, e.g. ``+4pt32+5pt36``; empty for no zones."""
+    return "".join(f"+{z.points}pt{z.radius_ft:g}" for z in zones)
 
 
 _ALLOWED_KEYS = {"id", "version", "base", "zones", "boundary_tolerance_ft"}
@@ -147,7 +171,8 @@ def load_ruleset(path: str | Path) -> RuleSet:
     """Load a rule set from YAML with ``yaml.safe_load``; unknown keys are errors.
 
     A file that defines zones but no ``id`` gets the id :meth:`RuleSet.with_zones` would
-    give, so an experimental rule set never carries the control id ``nba_2025_26``.
+    give. A file that pairs zones with the control id ``nba_2025_26`` is rejected by
+    :class:`RuleSet` itself.
     """
     from hoopopt.rulesets.nba import nba_2025_26
 
@@ -173,8 +198,6 @@ def load_ruleset(path: str | Path) -> RuleSet:
             RadialZone(_yaml_points(z["points"]), _yaml_number(z["radius_ft"], "zone radius_ft"))
         )
     base = nba_2025_26()
-    if zones and "id" in raw and str(raw["id"]) == base.id:
-        raise RuleSetError(f"a rule set with zones cannot use the control id {base.id!r}")
     rs = base.with_zones(*zones, id=str(raw["id"]) if "id" in raw else None)
     if "version" in raw:
         rs = replace(rs, version=str(raw["version"]))
