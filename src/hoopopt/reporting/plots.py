@@ -1,11 +1,13 @@
-"""Figures for the first three blog charts. Requires the ``plot`` extra (matplotlib).
+"""Figures for the blog charts. Requires the ``plot`` extra (matplotlib).
 
 Every function returns a ``Figure`` and leaves the backend and closing to the caller.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from itertools import product
 from typing import Any
 
 import numpy as np
@@ -14,6 +16,7 @@ from matplotlib.colors import LogNorm
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.patches import Circle, Polygon
+from matplotlib.ticker import MaxNLocator
 from numpy.typing import ArrayLike, NDArray
 
 from hoopopt.geometry import Court, arc_points, three_point_line_points
@@ -417,4 +420,448 @@ def shooter_concentration_figure(
     _style(ax)
     ax.grid(False, axis="y")
     fig.subplots_adjust(left=0.25, right=0.96, top=0.9, bottom=0.14)
+    return fig
+
+
+# Direct labels for the two calibration figures.
+
+_LABEL_GAP_PT = 4.0  # clear space kept around a label
+_LABEL_WIDE_GAP_PT = 10.0  # space kept from anything the label does not name, if there is room
+_LABEL_REACH_PT = 24.0  # a label farther than this from its line goes in the legend instead
+_LEGEND_ROW_PT = 15.0
+_CURVE_COLORS = ("blue", "green", "muted")
+_REQUIRED_STYLES = (("vermillion", "--"), ("ink", "-"), ("green", "-."))
+
+
+@dataclass(frozen=True)
+class CurveBand:
+    """A curve with an interval around it, one entry per radius, and the name shown on it.
+
+    ``center``, ``low`` and ``high`` share a unit: expected points per attempt for
+    :func:`line_value_figure`, make probability (0 to 1) for :func:`accuracy_margin_figure`.
+    """
+
+    label: str
+    center: NDArray[np.float64]
+    low: NDArray[np.float64]
+    high: NDArray[np.float64]
+
+
+@dataclass(frozen=True)
+class _Strip:
+    """Something drawn from ``low`` to ``high`` at each ``x``, for labels to sit beside or avoid.
+
+    A line or a marker has ``low == high`` and reaches ``radius`` farther on every side. A
+    vertical line has one ``x`` and ``low < high``. ``rank`` orders what a label may cover when
+    space runs out: 0 (lines, markers, text) never, 1 (uncertainty bands) last, 2 (other
+    shading) first.
+    """
+
+    x: NDArray[np.float64]
+    low: NDArray[np.float64]
+    high: NDArray[np.float64]
+    radius: float = 0.0
+    rank: int = 0
+
+    def extent(self, x0: float, x1: float) -> tuple[float, float] | None:
+        """Lowest and highest point between ``x0`` and ``x1``, or None if it is not there."""
+        a, b = max(x0, self.x[0] - self.radius), min(x1, self.x[-1] + self.radius)
+        if a > b:
+            return None
+        xs = np.concatenate([[a], self.x[(self.x > a) & (self.x < b)], [b]])
+        low = np.interp(xs, self.x, self.low).min() - self.radius
+        high = np.interp(xs, self.x, self.high).max() + self.radius
+        return float(low), float(high)
+
+
+@dataclass(frozen=True)
+class _Label:
+    """Text that names ``handle`` and belongs right next to one of ``beside``.
+
+    ``start`` is the preferred place along the strip, from 0 (left end) to 1 (right end).
+    """
+
+    text: str
+    handle: Line2D
+    color: str
+    beside: tuple[_Strip, ...]
+    start: float = 0.0
+
+
+def _in_pixels(ax: Axes, strip: _Strip) -> _Strip:
+    """``strip`` with data coordinates turned into pixels and ``radius`` from points to pixels."""
+    low = ax.transData.transform(np.column_stack([strip.x, strip.low]))
+    high = ax.transData.transform(np.column_stack([strip.x, strip.high]))
+    radius = strip.radius * ax.figure.dpi / 72
+    return _Strip(low[:, 0], low[:, 1], high[:, 1], radius, strip.rank)
+
+
+def _candidates(
+    strip: _Strip,
+    size: tuple[float, float],
+    start: float,
+    frame: tuple[float, float, float, float],
+    gap: float,
+    slide: float,
+) -> Iterator[tuple[float, float, float, float]]:
+    """Places for a label next to ``strip``, best first, all in pixels except ``start`` (0 to 1).
+
+    Yields the label's lower left corner, then the bottom and top of the space between it and
+    the strip. A vertical line gets places on both sides from the top down. Anything else gets
+    places ``gap + slide`` above and below it, the one nearest ``start`` along the strip first.
+    """
+    w, h = size
+    left, bottom, right, top = frame
+    if len(strip.x) == 1 and strip.high[0] > strip.low[0]:
+        away = strip.radius + gap
+        for y0 in np.arange(top - h, bottom, -h / 2) if slide == 0 else ():
+            for x0 in (strip.x[0] + away, strip.x[0] - away - w):
+                yield float(x0), float(y0), 0.0, 0.0
+        return
+    along = np.linspace(0.0, 1.0, 21)
+    along = along[np.argsort(np.abs(along - start), kind="stable")]
+    ends = sorted((strip.x[0] - strip.radius, strip.x[-1] + strip.radius - w))
+    for x0 in np.clip(ends[0] + along * (ends[1] - ends[0]), left, right - w):
+        own = strip.extent(x0 - gap, x0 + w + gap)
+        if own is not None:
+            low, high = own
+            yield float(x0), high + gap + slide, high, high + gap + slide
+            yield float(x0), low - gap - slide - h, low - gap - slide, low
+
+
+def _find_spot(
+    size: tuple[float, float],
+    start: float,
+    beside: Sequence[_Strip],
+    avoid: Sequence[tuple[_Strip, float]],
+    frame: tuple[float, float, float, float],
+    px_per_pt: float,
+) -> tuple[float, float] | None:
+    """Lower left corner of the nearest free spot next to one of ``beside``, if there is one.
+
+    ``size`` is the label's width and height, ``start`` its preferred place along the strip
+    (0 to 1), and ``avoid`` pairs each strip with the space to keep from it. A spot with a line
+    or marker between it and its own strip does not count. ``frame`` is the (left, bottom,
+    right, top) to stay in. Everything but ``start`` is in pixels.
+    """
+    w, h = size
+    gap = _LABEL_GAP_PT * px_per_pt
+    left, bottom, right, top = frame
+    for slide in np.arange(0.0, _LABEL_REACH_PT - _LABEL_GAP_PT + 0.1, 2.0) * px_per_pt:
+        for strip in beside:
+            for x0, y0, low, high in _candidates(strip, size, start, frame, gap, slide):
+                x1, y1 = x0 + w, y0 + h
+                if x0 < left or x1 > right or y0 < bottom or y1 > top:
+                    continue
+                for other, space in avoid:
+                    near = other.extent(x0 - space, x1 + space)
+                    if near is None:
+                        continue
+                    if near[0] < y1 + space and near[1] > y0 - space:
+                        break
+                    if other.rank == 0 and low < near[0] and near[1] < high:
+                        break
+                else:
+                    return x0, y0
+    return None
+
+
+def _find_spots(
+    ax: Axes,
+    labels: Sequence[_Label],
+    sizes: Sequence[tuple[float, float]],
+    strips: Sequence[_Strip],
+    top: float,
+) -> list[tuple[float, float] | None]:
+    """A free spot (pixels) for each label in turn, or None where a label does not fit.
+
+    ``top`` is the highest y, in data units, that a label may reach.
+    """
+    px_per_pt = ax.figure.dpi / 72
+    inset = _LABEL_GAP_PT * px_per_pt
+    tight = 0.95 * inset  # just under the gap, so a label does not collide with its own line
+    box = ax.bbox
+    highest = float(ax.transData.transform((0.0, top))[1])
+    frame = (box.x0 + inset, box.y0 + inset, box.x1 - inset, highest - inset)
+    drawn = [(s, _in_pixels(ax, s)) for s in strips]
+    spots: list[tuple[float, float] | None] = []
+    for label, size in zip(labels, sizes, strict=True):
+        beside = [_in_pixels(ax, s) for s in label.beside]
+        spot = None
+        # Clear of everything if possible, then over shading, then over bands; each time with
+        # wide space around the label first.
+        for rank, wide in product((2, 1, 0), (_LABEL_WIDE_GAP_PT * px_per_pt, tight)):
+            avoid = [
+                (px, tight if any(s is own for own in label.beside) else wide)
+                for s, px in drawn
+                if s.rank <= rank
+            ]
+            spot = _find_spot(size, label.start, beside, avoid, frame, px_per_pt)
+            if spot is not None:
+                x = np.array([spot[0], spot[0] + size[0]])
+                y = np.full(2, spot[1])
+                taken = _Strip(x, y, y + size[1])
+                drawn.append((taken, taken))
+                break
+        spots.append(spot)
+    return spots
+
+
+def _draw_labels(ax: Axes, labels: Sequence[_Label], strips: Sequence[_Strip]) -> None:
+    """Write each label beside its line, clear of ``strips`` and of the other labels.
+
+    A label that fits nowhere beside its line goes in a legend, and the y range grows upward to
+    make room for it. Call this last: it needs the final axes position and limits.
+    """
+    texts = [
+        ax.text(0, 0, lb.text, color=lb.color, fontsize=_FONT, ha="left", va="bottom")
+        for lb in labels
+    ]
+    boxes = [t.get_window_extent() for t in texts]
+    sizes = [(b.width, b.height) for b in boxes]
+    low, high = ax.get_ylim()
+    height_pt = ax.bbox.height * 72 / ax.figure.dpi
+    rows = 0
+    while True:
+        spots = _find_spots(ax, labels, sizes, strips, high)
+        missing = [lb for lb, spot in zip(labels, spots, strict=True) if spot is None]
+        if len(missing) <= rows:
+            break
+        rows = len(missing)
+        room = height_pt - rows * _LEGEND_ROW_PT - 2 * _LABEL_GAP_PT
+        ax.set_ylim(low, low + (high - low) * height_pt / room)
+    for text, spot in zip(texts, spots, strict=True):
+        if spot is None:
+            text.remove()
+        else:
+            text.set_position(tuple(ax.transData.inverted().transform(spot)))
+    if missing:
+        ax.legend(
+            [lb.handle for lb in missing],
+            [lb.text for lb in missing],
+            loc="upper right",
+            frameon=False,
+            fontsize=_FONT,
+        )
+
+
+def _check_lengths(radii: NDArray[np.float64], named: Mapping[str, ArrayLike]) -> None:
+    if radii.ndim != 1 or len(radii) < 2 or not np.all(np.diff(radii) > 0):
+        raise ValueError("radii_ft must be a 1-D array of at least two increasing distances")
+    for name, values in named.items():
+        v = np.asarray(values, dtype=np.float64)
+        if v.shape != radii.shape:
+            raise ValueError(f"{name} must have the same length as radii_ft")
+        if not np.all(np.isfinite(v)):
+            raise ValueError(f"{name} contains NaN or infinite values")
+
+
+def _check_curve(radii: NDArray[np.float64], curve: CurveBand) -> None:
+    parts = {"center": curve.center, "low": curve.low, "high": curve.high}
+    _check_lengths(radii, {f"{part} of {curve.label!r}": v for part, v in parts.items()})
+
+
+def _calibration_axes(radii: NDArray[np.float64]) -> tuple[Figure, Axes]:
+    """One wide panel with the line's distance in feet along the bottom."""
+    fig = _new_figure(figsize=(8.0, 4.8))
+    ax = fig.add_subplot(111)
+    fig.subplots_adjust(left=0.1, right=0.98, top=0.97, bottom=0.11)
+    margin = 0.02 * (radii[-1] - radii[0])  # room for a marker at either end
+    ax.set_xlim(radii[0] - margin, radii[-1] + margin)
+    ax.xaxis.set_major_locator(MaxNLocator(nbins=10, integer=True))
+    ax.set_xlabel("Distance of the four-point line from the rim (ft)")
+    return fig, ax
+
+
+def _set_y_range(ax: Axes, strips: Sequence[_Strip], cap: float = np.inf) -> None:
+    """Limits that hold every strip and end on labeled ticks, within 0 and ``cap``."""
+    low = min(float(np.min(s.low)) for s in strips)
+    high = max(float(np.max(s.high)) for s in strips)
+    margin = 0.05 * (high - low)
+    ticks = MaxNLocator(nbins=7, steps=[1, 2, 5, 10]).tick_values(
+        max(low - margin, 0.0), min(high + margin, cap)
+    )
+    ax.set_yticks(ticks)
+    ax.set_ylim(ticks[0], ticks[-1])
+
+
+def _draw_curve(
+    ax: Axes, radii: NDArray[np.float64], curve: CurveBand, color: str, scale: float = 1.0
+) -> tuple[_Label, list[_Strip]]:
+    """Draw the line and its band, times ``scale``; return its label and what it covers."""
+    center, low, high = (
+        scale * np.asarray(v, dtype=np.float64) for v in (curve.center, curve.low, curve.high)
+    )
+    ax.fill_between(radii, low, high, color=color, alpha=0.2, linewidth=0)
+    (line,) = ax.plot(radii, center, color=color, linewidth=1.6)
+    strips = [_Strip(radii, low, high, rank=1), _Strip(radii, center, center, radius=0.8)]
+    return _Label(curve.label, line, color, tuple(strips), start=0.5), strips
+
+
+def line_value_figure(
+    radii_ft: ArrayLike,
+    curves: Sequence[CurveBand],
+    *,
+    e_ref: float,
+    alpha: float = 0.9,
+    placed_ft: float,
+    at_least: bool,
+) -> Figure:
+    """Expected points of a four-point attempt by the line's distance, against a three.
+
+    ``radii_ft`` holds the line's distances from the rim in feet, increasing. Each entry of
+    ``curves`` is in points per attempt: 4 times the make rate just beyond a line at that
+    radius. ``e_ref`` is the value of an average three in points per attempt, and the target is
+    ``alpha`` (a fraction) times that. Both belong to the shooter of ``curves[0]``, and so does
+    ``placed_ft``, the chosen line in feet: a vertical line there, with a marker on that curve.
+    ``at_least`` says the line could be farther out than the radii reach, and the text beside
+    the vertical line then says so.
+
+    The figure does not say what the bands cover, so the caption has to. Raises ``ValueError``
+    for no curves, a curve whose length differs from ``radii_ft`` or that holds NaN or infinite
+    values, and a ``placed_ft`` outside the radii.
+    """
+    radii = np.asarray(radii_ft, dtype=np.float64)
+    if len(curves) == 0:
+        raise ValueError("curves must not be empty")
+    for curve in curves:
+        _check_curve(radii, curve)
+    if not radii[0] <= placed_ft <= radii[-1]:
+        raise ValueError("placed_ft must be within radii_ft")
+
+    fig, ax = _calibration_axes(radii)
+    labels: list[_Label] = []
+    strips: list[_Strip] = []
+    for y, text, linestyle in (
+        (e_ref, "a three", "-"),
+        (alpha * e_ref, f"target: {100 * alpha:g}% of a three", "--"),
+    ):
+        level = np.full(len(radii), y)
+        (line,) = ax.plot(radii, level, color=PALETTE["ink"], linewidth=1.2, linestyle=linestyle)
+        strips.append(_Strip(radii, level, level, radius=0.6))
+        labels.append(_Label(text, line, PALETTE["ink"], (strips[-1],)))
+    for i, curve in enumerate(curves):
+        color = PALETTE[_CURVE_COLORS[i % len(_CURVE_COLORS)]]
+        label, covered = _draw_curve(ax, radii, curve, color)
+        labels.append(label)
+        strips += covered
+
+    ax.set_ylabel("Expected points per four-point attempt\nfrom just beyond the line")
+    _style(ax)
+    _set_y_range(ax, strips)
+
+    ink = PALETTE["ink"]
+    at = np.array([placed_ft])
+    value = np.interp(at, radii, curves[0].center)
+    bottom, top = (np.array([y]) for y in ax.get_ylim())
+    (post,) = ax.plot(
+        [placed_ft, placed_ft],
+        [*bottom, *top],
+        color=PALETTE["muted"],
+        linestyle=":",
+        linewidth=1.2,
+    )
+    ax.plot(
+        at,
+        value,
+        linestyle="none",
+        marker="o",
+        markersize=7.5,
+        markerfacecolor=ink,
+        markeredgecolor="white",
+        zorder=3,
+    )
+    upright = _Strip(at, bottom, top, radius=0.6)
+    strips += [upright, _Strip(at, value, value, radius=3.75)]
+    where = f"at least {placed_ft:g} ft" if at_least else f"{placed_ft:g} ft"
+    labels.insert(0, _Label(f"four-point line: {where}", post, ink, (upright,)))
+    _draw_labels(ax, labels, strips)
+    return fig
+
+
+def accuracy_margin_figure(
+    radii_ft: ArrayLike,
+    modeled: CurveBand,
+    *,
+    required: Mapping[str, NDArray[np.float64]],
+    raw: BinTable | None = None,
+) -> Figure:
+    """Modeled make rate just beyond the line against the rate a four-point shot needs.
+
+    ``radii_ft`` holds the line's distances from the rim in feet, increasing. ``modeled`` and
+    every entry of ``required`` are make probabilities (0 to 1), one per radius, and are drawn
+    in percent. The keys of ``required`` are the names shown on its lines. The gap between the
+    modeled curve and the first entry of ``required`` is shaded where the curve is above it.
+
+    ``raw`` adds the make rate of each bin with attempts as a hollow marker. Its bins must be
+    1 ft wide: a modeled value at radius r covers r to r + 1 ft, so each bin is drawn at its
+    left edge, and only if that edge is within ``radii_ft``. The open-ended last bin is left out.
+
+    The figure does not say what the band covers or what the shading means, so the caption has
+    to. Raises ``ValueError`` for an empty ``required``, and for a curve or required line whose
+    length differs from ``radii_ft`` or that holds NaN or infinite values.
+    """
+    radii = np.asarray(radii_ft, dtype=np.float64)
+    if len(required) == 0:
+        raise ValueError("required must not be empty")
+    _check_curve(radii, modeled)
+    _check_lengths(radii, {f"required[{name!r}]": rate for name, rate in required.items()})
+
+    fig, ax = _calibration_axes(radii)
+    center = 100 * np.asarray(modeled.center, dtype=np.float64)
+    first = 100 * np.asarray(next(iter(required.values())), dtype=np.float64)
+    ax.fill_between(
+        radii,
+        first,
+        center,
+        where=(center > first).tolist(),
+        interpolate=True,
+        color=PALETTE["sky"],
+        alpha=0.2,
+        linewidth=0,
+    )
+    strips = [_Strip(radii, first, np.maximum(center, first), rank=2)]
+    labels: list[_Label] = []
+    for i, (name, rate) in enumerate(required.items()):
+        color_name, linestyle = _REQUIRED_STYLES[i % len(_REQUIRED_STYLES)]
+        level = 100 * np.asarray(rate, dtype=np.float64)
+        (line,) = ax.plot(
+            radii, level, color=PALETTE[color_name], linewidth=1.2, linestyle=linestyle
+        )
+        strips.append(_Strip(radii, level, level, radius=0.6))
+        labels.append(_Label(name, line, PALETTE[color_name], (strips[-1],)))
+    label, covered = _draw_curve(ax, radii, modeled, PALETTE["blue"], scale=100.0)
+    labels.append(label)
+    strips += covered
+
+    if raw is not None:
+        sl = _regular(raw)
+        edges = raw.lower_ft[sl]
+        shown = (raw.attempts[sl] > 0) & (edges >= radii[0]) & (edges <= radii[-1])
+        if shown.any():
+            ink = PALETTE["ink"]
+            x, y = edges[shown], 100 * raw.raw_rate[sl][shown]
+            (hollow,) = ax.plot(
+                x,
+                y,
+                linestyle="none",
+                marker="o",
+                markersize=4.5,
+                markerfacecolor="white",
+                markeredgecolor=ink,
+                zorder=3,
+                clip_on=False,  # a 0% or 100% bin sits on the edge of the plot
+            )
+            dots = [
+                _Strip(np.array([a]), np.array([b]), np.array([b]), radius=2.75)
+                for a, b in zip(x, y, strict=True)
+            ]
+            strips += dots
+            labels.append(_Label("shots players chose", hollow, ink, tuple(dots), start=0.5))
+
+    ax.set_ylabel("Make rate just beyond the line (% of shots made)")
+    _style(ax)
+    _set_y_range(ax, strips, cap=100.0)
+    ax.yaxis.set_major_formatter(lambda v, _: f"{v:g}%")
+    _draw_labels(ax, labels, strips)
     return fig
