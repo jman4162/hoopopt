@@ -402,7 +402,8 @@ of all five seasons and counts of rows, games and possessions. No line above cha
   `STARTSCOREDIFFERENTIAL`. It is used as given.
 - **A game whose last recorded score is tied has no winner,** because the record is incomplete. Its
   possessions are left out of the tuning and the test, and the write-up gives the number of such
-  games. Nobody has looked for one.
+  games. Their shots, free throws, rebounds, turnovers and foul waits still count in the rates.
+  Nobody has looked for one.
 - **k is at least 1 s.** A foul that took no time would let the two teams trade fouls on a stopped
   clock without end.
 - The builder's readings of smaller points, such as the event codes, are in

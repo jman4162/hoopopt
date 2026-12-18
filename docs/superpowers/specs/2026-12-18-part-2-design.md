@@ -97,8 +97,15 @@ foul in the main run, and checks the solver to within 0.5 points of 100,000 simu
 - The explorer takes a deficit, the seconds left, the lines in play and an accuracy level, and shows
   the win chance and the best shot. It looks values up and computes nothing. The default case
   renders without JavaScript.
-- The post is about 2,000 words at most, with four figures: value of a four by line distance,
-  accuracy margin, solver against real games, and change in comeback chances.
+- The post has four figures: value of a four by line distance, accuracy margin, solver against real
+  games, and change in comeback chances.
+- Both posts carry their math in the text (John, 2026-12-18), for engineers and other quantitative
+  readers. Each equation follows a plain sentence with the same idea, most are worked with the
+  post's own numbers, and all fit a phone screen. Part 1 has six, and part 2 about ten: the shooter
+  model, its penalty and shrinkage, the accuracy margin, the distance law, the solver's recursion
+  and the late-game shift. With them the post runs to about 3,000 words, over the earlier limit of
+  2,000. A math appendix and full derivations were considered and left out.
+- The printed recursion is coded as written and compared with the solver before the post ships.
 - Publishing waits for John's OK.
 
 ## Verification
