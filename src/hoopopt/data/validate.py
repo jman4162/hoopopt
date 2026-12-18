@@ -14,6 +14,13 @@ from hoopopt.rules import RuleSet
 
 @dataclass(frozen=True)
 class ValidationReport:
+    """Row counts, exclusions and label checks for one canonical shot table.
+
+    ``excluded`` is :func:`~hoopopt.data.normalize.filter_valid`'s count per reason, with
+    every key present: missing_coordinates, out_of_bounds, missing_period_clock and
+    missing_outcome. The official-label counts use only the rows that pass those checks.
+    """
+
     n_rows: int
     excluded: dict[str, int]
     official_agree: int

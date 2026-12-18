@@ -9,8 +9,9 @@ amendment at the bottom, with the reason.
 
 - Sources: the pinned files in `hoopopt.data.provenance.PINNED_FILES` (nba_data for
   2020-21 to 2025-26, NBA_Shots_04_25 for 2020-21 to 2024-25). All rows are regular season.
-- Rows with missing coordinates, coordinates outside the 94 x 50 ft court, or a null
-  period clock are excluded. `filter_valid` reports the count for each reason.
+- Rows with missing coordinates, coordinates outside the 94 x 50 ft court, a null
+  period clock or no make/miss outcome are excluded. `filter_valid` reports the count for
+  each reason.
 - Model fits and bootstraps use nba_data (shufinskiy shotdetail) as the primary source.
   NBA_Shots_04_25 is a cross-check only, because its 2020-21 file gives the first five
   games one GAME_ID.

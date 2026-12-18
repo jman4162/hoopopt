@@ -15,6 +15,8 @@ from hoopopt.data.adapters import (
     read_nba_shotdetail,
     read_shots,
 )
+from hoopopt.data.normalize import add_strata, filter_valid, to_shot_arrays
+from hoopopt.geometry import NBA_COURT
 
 KEY = ["game_id", "period", "period_seconds_left", "shooter_id", "made", "official_points"]
 
@@ -45,6 +47,24 @@ def test_domsamangy_raw_values_and_flags() -> None:
     assert d["y_ft"].to_list()[0] == pytest.approx(20.5)
     assert d["made"].to_list() == [False, True, True]
     assert d["game_id"][0] == "nba:0022400001"
+
+
+@pytest.mark.parametrize("value", ["", "maybe"])
+def test_domsamangy_unreadable_shot_made_is_null_and_excluded(tmp_path: Path, value: str) -> None:
+    df = pl.read_csv(Path("tests/fixtures/domsamangy_small.csv"), infer_schema_length=0)
+    bad = df.with_columns(
+        pl.when(pl.int_range(pl.len()) == 0)
+        .then(pl.lit(value))
+        .otherwise(pl.col("SHOT_MADE"))
+        .alias("SHOT_MADE")
+    )
+    f = tmp_path / "NBA_2025_Shots.csv"
+    bad.write_csv(f)
+    d = read_domsamangy(f)
+    assert d["made"].to_list() == [None, True, True]
+    kept, reasons = filter_valid(d, NBA_COURT)
+    assert kept.height == 2 and reasons["missing_outcome"] == 1
+    assert len(to_shot_arrays(add_strata(kept))) == 2
 
 
 def test_domsamangy_zip_and_dispatch(tmp_path: Path) -> None:

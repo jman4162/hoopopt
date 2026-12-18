@@ -52,6 +52,14 @@ def _read_csv_bytes(path: Path) -> bytes:
     return path.read_bytes()
 
 
+def _outcome(values: pl.Series, *, made: str, missed: str) -> pl.Series:
+    """True for ``made``, False for ``missed``, null for any other value or a null.
+
+    A null outcome is dropped and counted by ``filter_valid`` as ``missing_outcome``.
+    """
+    return values.replace_strict({made: True, missed: False}, default=None, return_dtype=pl.Boolean)
+
+
 def _assemble(
     p: Path,
     *,
@@ -115,7 +123,8 @@ def read_nba_shotdetail(path: str | Path) -> pl.DataFrame:
     """Read a shufinskiy/nba_data shotdetail file (.tar.xz or .csv) into the canonical table.
 
     LOC_X/LOC_Y are integer tenths of feet from the rim. Only regular-season
-    rows with SHOT_ATTEMPTED_FLAG == 1 are kept. ``shot_clock_ms`` and
+    rows with SHOT_ATTEMPTED_FLAG == 1 are kept. SHOT_MADE_FLAG "1" is a make and "0" a
+    miss; any other value gives a null ``made``. ``shot_clock_ms`` and
     ``score_diff_before`` are null because the source has neither.
     """
     p = Path(path)
@@ -147,7 +156,7 @@ def read_nba_shotdetail(path: str | Path) -> pl.DataFrame:
         src_y=src_y,
         x=(src_x / 10).to_numpy(),
         y=(src_y / 10).to_numpy(),
-        made=df["SHOT_MADE_FLAG"] == "1",
+        made=_outcome(df["SHOT_MADE_FLAG"], made="1", missed="0"),
         shot_type=df["SHOT_TYPE"],
         action_type=df["ACTION_TYPE"],
     )
@@ -191,7 +200,8 @@ def read_domsamangy(path: str | Path) -> pl.DataFrame:
     the coordinates ten times smaller, with x in nba_data's sign (``x_ft = 10 * LOC_X``,
     ``y_ft = 10 * (LOC_Y - 5.25) - 5.25``); the scale is chosen per file by which reading
     reproduces the SHOT_DISTANCE column (a file where neither does raises ``ValueError``).
-    ``event_id`` is null because the source has no GAME_EVENT_ID.
+    SHOT_MADE "TRUE" is a make and "FALSE" a miss (any case); any other value gives a null
+    ``made``. ``event_id`` is null because the source has no GAME_EVENT_ID.
     """
     p = Path(path)
     df = pl.read_csv(io.BytesIO(_read_csv_bytes(p)), infer_schema_length=0)
@@ -224,7 +234,7 @@ def read_domsamangy(path: str | Path) -> pl.DataFrame:
         src_y=src_y,
         x=x,
         y=y,
-        made=df["SHOT_MADE"].str.to_uppercase() == "TRUE",
+        made=_outcome(df["SHOT_MADE"].str.to_uppercase(), made="TRUE", missed="FALSE"),
         shot_type=df["SHOT_TYPE"],
         action_type=df["ACTION_TYPE"],
     )

@@ -15,11 +15,11 @@ def add_strata(df: pl.DataFrame, *, period_end_s: int = 3) -> pl.DataFrame:
 
 
 def filter_valid(df: pl.DataFrame, court: Court) -> tuple[pl.DataFrame, dict[str, int]]:
-    """Drop rows with missing or off-court coordinates or no period clock.
+    """Drop rows with missing or off-court coordinates, no period clock, or no outcome.
 
     Returns the kept rows and a count per reason. The reasons are exclusive, checked in the
-    order missing_coordinates, out_of_bounds, missing_period_clock, and every key is always
-    present (0 when no row failed it).
+    order missing_coordinates, out_of_bounds, missing_period_clock, missing_outcome (a null
+    ``made``), and every key is always present (0 when no row failed it).
     """
     x = df["x_ft"].to_numpy()
     y = df["y_ft"].to_numpy()
@@ -27,12 +27,14 @@ def filter_valid(df: pl.DataFrame, court: Court) -> tuple[pl.DataFrame, dict[str
     with np.errstate(invalid="ignore"):
         oob = ~missing & ~in_bounds(court, x, y)
     no_clock = ~(missing | oob) & df["period_seconds_left"].is_null().to_numpy()
+    no_outcome = ~(missing | oob | no_clock) & df["made"].is_null().to_numpy()
     reasons = {
         "missing_coordinates": int(missing.sum()),
         "out_of_bounds": int(oob.sum()),
         "missing_period_clock": int(no_clock.sum()),
+        "missing_outcome": int(no_outcome.sum()),
     }
-    return df.filter(pl.Series(~(missing | oob | no_clock))), reasons
+    return df.filter(pl.Series(~(missing | oob | no_clock | no_outcome))), reasons
 
 
 def to_shot_arrays(df: pl.DataFrame) -> ShotArrays:

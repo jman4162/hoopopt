@@ -9,8 +9,10 @@ import polars as pl
 import pytest
 
 from hoopopt.data.adapters import read_nba_shotdetail
+from hoopopt.data.normalize import add_strata, filter_valid, to_shot_arrays
 from hoopopt.data.provenance import PINNED_FILES, ProvenanceError, sha256_file, verify_file
 from hoopopt.data.schema import CANONICAL_SCHEMA, SchemaError, validate_schema
+from hoopopt.geometry import NBA_COURT
 
 FIX = Path(__file__).resolve().parent.parent / "fixtures" / "shotdetail_small.csv"
 
@@ -44,6 +46,21 @@ def test_null_shot_type_gives_null_official_points(tmp_path: Path) -> None:
     assert df["official_points"].dtype == pl.Int8
     assert df["official_points"].to_list() == [None, 3, 2]
     validate_schema(df)
+
+
+@pytest.mark.parametrize("flag", ["", "2"])
+def test_unreadable_made_flag_is_null_and_excluded(tmp_path: Path, flag: str) -> None:
+    lines = FIX.read_text().splitlines()
+    col = lines[0].split(",").index("SHOT_MADE_FLAG")
+    row = lines[1].split(",")
+    row[col] = flag  # "" reads as null; "2" is neither 0 nor 1
+    f = tmp_path / "shotdetail_bad_made.csv"
+    f.write_text("\n".join([lines[0], ",".join(row), *lines[2:]]) + "\n")
+    df = read_nba_shotdetail(f)
+    assert df["made"].to_list() == [None, True, True]
+    kept, reasons = filter_valid(df, NBA_COURT)
+    assert kept.height == 2 and reasons["missing_outcome"] == 1
+    assert len(to_shot_arrays(add_strata(kept))) == 2
 
 
 def test_validate_schema_rejects_bad_frames() -> None:

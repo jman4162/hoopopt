@@ -31,12 +31,22 @@ def test_period_end_includes_overtime() -> None:
 def test_filter_valid_counts_reasons() -> None:
     kept, reasons = filter_valid(_fixture(), NBA_COURT)
     assert kept.height == 3
-    assert reasons == {"missing_coordinates": 1, "out_of_bounds": 1, "missing_period_clock": 0}
+    assert reasons == {
+        "missing_coordinates": 1,
+        "out_of_bounds": 1,
+        "missing_period_clock": 0,
+        "missing_outcome": 0,
+    }
 
 
 def test_filter_valid_reports_every_reason_when_nothing_is_excluded() -> None:
     _, reasons = filter_valid(read_nba_shotdetail(FIXTURE), NBA_COURT)
-    assert reasons == {"missing_coordinates": 0, "out_of_bounds": 0, "missing_period_clock": 0}
+    assert reasons == {
+        "missing_coordinates": 0,
+        "out_of_bounds": 0,
+        "missing_period_clock": 0,
+        "missing_outcome": 0,
+    }
 
 
 def test_shot_arrays_codes() -> None:
@@ -98,3 +108,22 @@ def test_null_clock_excluded_and_nulls_rejected() -> None:
                 pl.lit(None, dtype=pl.Utf8).alias("game_id")
             )
         )
+
+
+def test_null_outcome_excluded_and_counted() -> None:
+    df = read_nba_shotdetail(FIXTURE).with_columns(
+        pl.Series("made", [False, None, True], dtype=pl.Boolean)
+    )
+    kept, reasons = filter_valid(df, NBA_COURT)
+    assert kept.height == 2 and kept["made"].null_count() == 0
+    assert reasons == {
+        "missing_coordinates": 0,
+        "out_of_bounds": 0,
+        "missing_period_clock": 0,
+        "missing_outcome": 1,
+    }
+    assert len(to_shot_arrays(add_strata(kept))) == 2
+    # An earlier reason takes precedence, so the row is counted once.
+    both = df.with_columns(pl.Series("x_ft", [0.0, float("nan"), 0.0]))
+    _, r2 = filter_valid(both, NBA_COURT)
+    assert r2["missing_coordinates"] == 1 and r2["missing_outcome"] == 0
