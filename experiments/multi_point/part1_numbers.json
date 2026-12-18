@@ -1,0 +1,46 @@
+{
+  "_about": "Every number part 1 of the four-point-line post quotes from the shot data. part1_figures.py recomputes each one from nba_data (shufinskiy), regular seasons 2020-21 to 2024-25, and exits before drawing if any differs. Keys ending in _1dp or _2dp are compared after rounding to that many decimals; *_min_max pairs are the smallest and largest per-season values, rounded the same way as the post. The reported_elsewhere block holds counts from cited sources; only its arithmetic is checked.",
+  "total_rows": 1063151,
+  "excluded": {"missing_coordinates": 0, "out_of_bounds": 0, "missing_period_clock": 0, "missing_outcome": 0},
+  "normal_band_attempts_five_seasons": {"28-31": 27093, "32-35": 1586, "36-39": 163, "40+": 68},
+  "band_32_35_attempts_per_season_min_max": [273, 413],
+  "normal_attempts_by_ft_five_seasons": {"30": 3242, "32": 807, "34": 236, "36": 77, "40": 15},
+  "period_end_attempts_by_ft_five_seasons": {"40": 98},
+  "five_season_min_support": {"normal": 250, "period_end": 50},
+  "five_season_support_limit_ft": 34.0,
+  "cross_check_bands_agree_from_28_ft": true,
+  "band_32_35": {
+    "attempts": 1586,
+    "makes": 495,
+    "make_rate_pct_1dp": 31.2,
+    "naive_points_per_shot_2dp": 1.25,
+    "shooters": 262,
+    "top10": {"attempts": 707, "makes": 226, "share_pct_1dp": 44.6, "make_rate_pct_1dp": 32.0},
+    "rest": {"players": 252, "attempts": 879, "makes": 269, "make_rate_pct_1dp": 30.6},
+    "top10_minus_rest_pct_points_1dp": 1.4,
+    "top10_share_pct_per_season_min_max": [45, 53],
+    "figure_3": [
+      {"id": "nba:1629027", "label": "Trae Young", "makes": 63, "attempts": 200},
+      {"id": "nba:203081", "label": "Damian Lillard", "makes": 42, "attempts": 135},
+      {"id": "nba:201939", "label": "Stephen Curry", "makes": 36, "attempts": 96},
+      {"id": "nba:1629673", "label": "Jordan Poole", "makes": 19, "attempts": 71},
+      {"id": "nba:1629636", "label": "Darius Garland", "makes": 16, "attempts": 41},
+      {"id": "nba:1629029", "label": "Luka Dončić", "makes": 12, "attempts": 40},
+      {"id": "nba:1630163", "label": "LaMelo Ball", "makes": 10, "attempts": 36},
+      {"id": "nba:1627832", "label": "Fred VanVleet", "makes": 11, "attempts": 31},
+      {"id": "nba:1628378", "label": "Donovan Mitchell", "makes": 9, "attempts": 29},
+      {"id": "nba:1629630", "label": "Ja Morant", "makes": 8, "attempts": 28}
+    ]
+  },
+  "training": {
+    "seasons": ["2020-21", "2021-22", "2022-23", "2023-24"],
+    "min_support": 200,
+    "normal_attempts_by_ft": {"32": 599, "33": 316, "34": 169},
+    "support_limit_ft": 34.0,
+    "max_supported_line_ft": 33.0
+  },
+  "reported_elsewhere": {
+    "pba_first_week": {"makes": 30, "attempts": 138, "make_rate_pct_1dp": 21.7, "points_per_shot_2dp": 0.87},
+    "big3_2022": {"makes": 28, "attempts": 102, "make_rate_pct_1dp": 27.5, "points_per_shot_2dp": 1.1}
+  }
+}
