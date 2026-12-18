@@ -34,6 +34,23 @@ def test_empty_region_is_nan_without_warnings() -> None:
         t = fit_bins(np.array([0.5, 0.5, 10.5]), np.array([True, False, True]), window_bins=2)
     assert np.isnan(t.raw_rate[5]) and np.isnan(t.smoothed_rate[5]) and not t.supported[5]
     assert t.raw_rate[0] == 0.5
+    empty = t.attempts == 0
+    assert np.isnan(t.smoothed_rate[empty]).all() and np.isnan(t.cred_low[empty]).all()
+    assert np.isfinite(t.smoothed_rate[~empty]).all()
+
+
+def test_zero_attempt_bin_between_data_gets_nan_rate_but_keeps_prior() -> None:
+    # Bins 10 and 12 have data; bin 11 has none but its window (9..13) does.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        t = fit_bins(np.array([10.5, 10.5, 12.5, 12.5]), np.array([True, False, True, True]))
+    assert t.attempts[11] == 0
+    assert np.isnan(t.smoothed_rate[11])
+    assert np.isnan(t.cred_low[11]) and np.isnan(t.cred_high[11])
+    assert t.prior_mean[11] == pytest.approx((3 + 0.5) / (4 + 1))
+    assert np.isfinite(t.smoothed_rate[[10, 12]]).all()
+    assert np.isfinite(t.cred_low[[10, 12]]).all() and np.isfinite(t.cred_high[[10, 12]]).all()
+    assert np.isnan(t.prior_mean[20])  # empty window
 
 
 def test_smoothing_sits_between_raw_and_prior() -> None:
@@ -91,6 +108,17 @@ def test_with_bootstrap_fills_bounds_without_warnings() -> None:
     ok = t.attempts > 0
     assert np.all(tb.boot_low[ok] <= tb.boot_high[ok])
     assert np.isnan(tb.boot_low[~ok]).all()
+    # Empty bins carry NaN in both the smoothed fit and the bootstrap bounds.
+    assert np.array_equal(np.isnan(t.smoothed_rate), np.isnan(tb.boot_low))
+
+
+def test_with_bootstrap_uses_only_draws_with_attempts() -> None:
+    t = fit_bins(np.array([0.5]), np.array([True]), max_ft=2.0)
+    draws = np.array([[0.2, np.nan, np.nan], [0.4, np.nan, np.nan], [np.nan, np.nan, np.nan]])
+    tb = t.with_bootstrap(draws, level=0.5)
+    assert tb.boot_low is not None and tb.boot_high is not None
+    assert tb.boot_low[0] == pytest.approx(0.25) and tb.boot_high[0] == pytest.approx(0.35)
+    assert np.isnan(tb.boot_low[1:]).all() and np.isnan(tb.boot_high[1:]).all()
 
 
 def test_cluster_bootstrap_wider_than_iid_when_games_correlate() -> None:

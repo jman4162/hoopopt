@@ -1,7 +1,9 @@
 """Binned make-rate model with neighbor-pooled smoothing, cluster bootstrap and support.
 
 Distances are binned into ``bin_width_ft`` bins from 0 to ``max_ft``, plus one open-ended
-overflow bin. Empty bins and bootstrap draws with no attempts give NaN, never zero.
+overflow bin. A bin with no attempts has NaN raw rate, smoothed rate and credible bounds,
+and a bootstrap draw with no attempts in a bin gives NaN for that bin. None of these is
+reported as zero.
 """
 
 from __future__ import annotations
@@ -36,7 +38,13 @@ class BinTable:
     boot_high: NDArray[np.float64] | None = None
 
     def with_bootstrap(self, draws: NDArray[np.float64], level: float = 0.95) -> BinTable:
-        """Return a copy with percentile bounds from ``draws`` of shape (n_boot, n_bins)."""
+        """Return a copy with percentile bounds from ``draws`` of shape (n_boot, n_bins).
+
+        Each bin's percentiles use only the draws in which that bin has attempts (NaN draws
+        are dropped per bin). For a sparse bin, the draws that resample no attempts there are
+        left out, so its bounds come from fewer draws and are narrower than an interval over
+        all ``n_boot`` draws would be. A bin with no attempts in any draw gets NaN bounds.
+        """
         if draws.ndim != 2 or draws.shape[1] != len(self.lower_ft):
             raise ValueError(f"draws must have shape (n_boot, {len(self.lower_ft)})")
         alpha = (1.0 - level) / 2.0
@@ -100,8 +108,10 @@ def fit_bins(
     ``i + window_bins`` (the bin itself included), so it is never exactly 0 or 1. It is worth
     ``prior_strength`` pseudo-attempts.
     The posterior is ``Beta(makes + k*m, attempts - makes + k*(1-m))``; its mean is the
-    smoothed rate and its quantiles are the credible bounds. A bin whose window has no
-    attempts gets NaN smoothed rate and bounds. ``supported`` means ``attempts >= min_support``.
+    smoothed rate and its quantiles are the credible bounds. A bin with no attempts of its own
+    gets NaN smoothed rate and bounds, even when its neighbours have data; its ``prior_mean``
+    still describes the window and is NaN only when the whole window is empty.
+    ``supported`` means ``attempts >= min_support``.
     """
     _, attempts, makes = _counts(distance_ft, made, bin_width_ft, max_ft)
     n_bins = len(attempts)
@@ -125,7 +135,7 @@ def fit_bins(
     smoothed = np.full(n_bins, np.nan)
     cred_low = np.full(n_bins, np.nan)
     cred_high = np.full(n_bins, np.nan)
-    ok = win_a > 0
+    ok = attempts > 0  # implies win_a > 0, so prior is finite wherever ok
     if ok.any():
         a = makes[ok] + prior_strength * prior[ok]
         b = (attempts[ok] - makes[ok]) + prior_strength * (1.0 - prior[ok])
