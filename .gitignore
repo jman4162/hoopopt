@@ -1,0 +1,24 @@
+# Local notes and the working copy of the spec (repo copy: docs/spec-v0.1.md)
+*.local.md
+hoopopt_spec_v0.1.md
+
+# Raw data is never committed
+data/
+runs/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+htmlcov/
+
+# OS
+.DS_Store
