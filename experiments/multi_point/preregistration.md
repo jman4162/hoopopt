@@ -392,8 +392,8 @@ of all five seasons and counts of rows, games and possessions. No line above cha
   the training season's check.
 - **The possession file is not in time order.** Where a foul fits two possessions that touch the
   same second, it belongs to the one that came first in the game.
-- **Replay rows can show a score early.** In the first quarters, 4 made shots were listed after a
-  replay row that already held their points. The rule for the score before an event stays as
-  written, and the write-up gives the number of late makes affected.
+- **Replay rows can show a score early.** In the first quarters, one made shot and three made free
+  throws were listed after a replay row that already held their points. The rule for the score
+  before an event stays as written, and the write-up gives the number of late makes affected.
 - The builder's readings of smaller points, such as the event codes, are in
   `docs/superpowers/plans/2026-12-18-plan-3-late-game-solver.md`.

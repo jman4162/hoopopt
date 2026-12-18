@@ -72,7 +72,7 @@ These settle what the text leaves to the builder. None changes a rule.
 def read_possessions(path: str | Path) -> pl.DataFrame
     # one row per possession, regular season only, in file order:
     # season, game_id ("nba:0022200001"), period, defense (team abbreviation), start_s, end_s,
-    # start_margin (offense's side), turnovers, clock_violation (bool), order
+    # start_margin (offense's side), turnovers, clock_violation (bool), records, order
 def read_events(path: str | Path) -> pl.DataFrame
     # one row per event in file order:
     # season, game_id, event_id, order, period, seconds_left, type, action, team (abbreviation or
