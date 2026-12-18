@@ -65,6 +65,37 @@ def _regular(table: BinTable) -> slice:
     return slice(0, len(table.lower_ft) - 1)
 
 
+def _rate_series(
+    ax: Axes, centers: NDArray[np.float64], t: BinTable, sl: slice, color: str
+) -> None:
+    """Supported bins: solid line and credible band. Unsupported bins with attempts: hollow
+    markers. Bins with no attempts: nothing."""
+    has_data = t.attempts[sl] > 0
+    sup = t.supported[sl] & has_data
+    rate = t.smoothed_rate[sl]
+    ax.fill_between(
+        centers,
+        np.where(sup, t.cred_low[sl], np.nan),
+        np.where(sup, t.cred_high[sl], np.nan),
+        color=color,
+        alpha=0.2,
+        linewidth=0,
+    )
+    ax.plot(
+        centers, np.where(sup, rate, np.nan), color=color, linewidth=1.6, marker="o", markersize=3.5
+    )
+    hollow = ~sup & has_data & np.isfinite(rate)
+    ax.plot(
+        centers,
+        np.where(hollow, rate, np.nan),
+        linestyle="none",
+        marker="o",
+        markersize=4.5,
+        markerfacecolor="white",
+        markeredgecolor=color,
+    )
+
+
 def data_cliff_figure(
     normal: BinTable,
     period_end: BinTable,
@@ -98,33 +129,8 @@ def data_cliff_figure(
     top.set_ylabel("Attempts per 1 ft bin (log scale)")
     top.legend(loc="upper right", frameon=False, fontsize=_FONT)
 
-    sup = normal.supported[sl]
-    band_lo = np.where(sup, normal.cred_low[sl], np.nan)
-    band_hi = np.where(sup, normal.cred_high[sl], np.nan)
-    bottom.fill_between(
-        centers, band_lo, band_hi, color=PALETTE["blue"], alpha=0.2, linewidth=0, step=None
-    )
-    rate = normal.smoothed_rate[sl]
-    bottom.plot(
-        centers, np.where(sup, rate, np.nan), color=PALETTE["blue"], linewidth=1.6, marker="o",
-        markersize=3.5,
-    )  # fmt: skip
-    hollow = ~sup & np.isfinite(rate)
-    bottom.plot(
-        centers[hollow],
-        rate[hollow],
-        linestyle="none",
-        marker="o",
-        markersize=4.5,
-        markerfacecolor="white",
-        markeredgecolor=PALETTE["blue"],
-    )
-    bottom.plot(
-        centers,
-        period_end.smoothed_rate[sl],
-        color=PALETTE["vermillion"],
-        linewidth=1.6,
-    )
+    for table, color in ((normal, PALETTE["blue"]), (period_end, PALETTE["vermillion"])):
+        _rate_series(bottom, centers, table, sl, color)
     bottom.set_ylabel("Smoothed make rate")
     bottom.set_xlabel("Shot distance from the rim (ft)")
     bottom.set_xlim(*xlim_ft)
@@ -173,7 +179,7 @@ def _draw_court(ax: Axes, court: Court, y_max_ft: float) -> None:
     mid = court.midcourt_y_ft
     if mid <= y_max_ft:
         ax.plot([-hw, hw], [mid, mid], **kw)
-        t = np.linspace(0, np.pi, 60)
+        t = np.linspace(0, 2 * np.pi, 120)
         ax.plot(
             _CENTER_CIRCLE_R_FT * np.cos(t),
             mid + _CENTER_CIRCLE_R_FT * np.sin(t),

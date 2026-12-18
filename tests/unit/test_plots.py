@@ -46,18 +46,50 @@ def test_data_cliff() -> None:
     assert any("below minimum support" in t.get_text() for t in a.texts + b.texts)
 
 
-def test_data_cliff_never_draws_infinite_or_zero_rates() -> None:
-    fig = _cliff()
-    for ax in fig.axes[:2]:
-        for line in ax.get_lines():
-            xs = np.asarray(line.get_xdata(), dtype=float)
+def test_data_cliff_draws_nothing_at_empty_bins() -> None:
+    pe = S.period_end
+    normal = fit_bins(S.distance_ft[~pe], S.made[~pe])
+    period = fit_bins(S.distance_ft[pe], S.made[pe], min_support=5)
+    assert (period.attempts[:-1] == 0).any() and (~period.supported & (period.attempts > 0)).any()
+    fig = data_cliff_figure(normal, period, support_limit_ft=34.0)
+    bottom = fig.axes[1]
+    centers = (normal.lower_ft[:-1] + normal.upper_ft[:-1]) / 2
+    for table, color in ((normal, PALETTE["blue"]), (period, PALETTE["vermillion"])):
+        empty = table.attempts[:-1] == 0
+        sup = table.supported[:-1] & ~empty
+        lines = [
+            ln
+            for ln in bottom.get_lines()
+            if ln.get_color() == color or ln.get_markeredgecolor() == color
+        ]
+        assert len(lines) == 2
+        for ln in lines:
+            xs = np.asarray(ln.get_xdata(), dtype=float)
+            ys = np.asarray(ln.get_ydata(), dtype=float)
             assert not np.isinf(xs).any()
-        assert all(np.isfinite(ax.get_xlim()))
-    # Period-end bins with no attempts are NaN gaps, not zeros.
-    rate_line = [ln for ln in fig.axes[1].get_lines() if ln.get_color() == PALETTE["vermillion"]]
-    assert rate_line
-    ys = np.asarray(rate_line[0].get_ydata(), dtype=float)
-    assert np.isnan(ys).any() and not (ys == 0).any()
+            np.testing.assert_allclose(xs, centers)
+            assert np.isnan(ys[empty]).all()
+        solid = next(ln for ln in lines if ln.get_linestyle() != "None")
+        ys = np.asarray(solid.get_ydata(), dtype=float)
+        assert np.array_equal(np.isfinite(ys), sup)
+        hollow = next(ln for ln in lines if ln.get_linestyle() == "None")
+        hy = np.asarray(hollow.get_ydata(), dtype=float)
+        assert np.array_equal(
+            np.isfinite(hy), ~sup & ~empty & np.isfinite(table.smoothed_rate[:-1])
+        )
+
+
+def test_court_center_circle_reaches_both_sides_of_midcourt() -> None:
+    fig = court_figure(S.x_ft, S.y_ft, nba_2025_26())
+    mid = nba_2025_26().court.midcourt_y_ft
+    ys = np.concatenate([np.asarray(ln.get_ydata(), dtype=float) for ln in fig.axes[0].get_lines()])
+    assert (ys < mid).any()
+    circle = [
+        np.asarray(ln.get_ydata(), dtype=float)
+        for ln in fig.axes[0].get_lines()
+        if len(ln.get_ydata()) == 120
+    ][0]
+    assert circle.min() < mid < circle.max()
 
 
 def test_court_draws_each_arc() -> None:
