@@ -101,6 +101,14 @@ def test_k_rounds_halves_up() -> None:
         assert estimate_rates(sample, weight).k == k, weight
 
 
+def test_k_is_at_least_one_second() -> None:
+    for waits in ([0], [0, 0, 0, 9], [0, 1], [1]):  # medians 0, 0, 0.5 and 1
+        k = estimate_rates(_sample(foul_wait=_counted(waits))).k
+        assert k == 1 and isinstance(k, int), waits
+    sample = _sample(2, foul_wait=_counted([0, 5], game=[0, 1]))
+    assert [estimate_rates(sample, w).k for w in ([2, 1], [1, 2])] == [1, 5]
+
+
 def _random_sample(n_games: int, seed: int) -> LateSample:
     rng = np.random.default_rng(seed)
 

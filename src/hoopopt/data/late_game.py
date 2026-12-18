@@ -37,7 +37,7 @@ _FIRST_OF_TWO = 11
 _LAST_OF_TRIP = (10, 12, 15)
 _SHOOTING_FOUL = 2
 _INTENTIONAL_FOULS = (1, 28)  # personal foul, personal take foul
-_TECHNICAL_FOULS = (11, 16, 17, 18)
+_TECHNICAL_FOULS = (11, 16, 17, 18, 32)  # 32 is flopping, from 2023-24
 
 _FOURTH = pl.col("period") == 4
 _LATE_START = _FOURTH & pl.col("start_s").is_between(1, _LATE_S)
@@ -138,11 +138,11 @@ def _attempts(fourth: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def _fouls_giving_two(fourth: pl.DataFrame) -> pl.DataFrame:
-    """Late fouls that give a free throw "1 of 2", one row each.
+def _fouls_behind_trips(fourth: pl.DataFrame) -> pl.DataFrame:
+    """The foul behind each late free throw "1 of 2", one row per free throw that has one.
 
     The foul is the nearest earlier one by the other team at the same clock, technical fouls
-    skipped.
+    skipped. ``trip`` is the free throw's ``order``.
     """
     late = fourth.filter(pl.col("seconds_left") <= _LATE_S)
     trips = late.filter((pl.col("type") == _FREE_THROW) & (pl.col("action") == _FIRST_OF_TWO))
@@ -160,7 +160,6 @@ def _fouls_giving_two(fourth: pl.DataFrame) -> pl.DataFrame:
         .filter(pl.col("order") < pl.col("trip"))
         .sort("game", "order")
         .unique(["game", "trip"], keep="last", maintain_order=True)
-        .unique(["game", "order"], keep="first", maintain_order=True)
     )
 
 
@@ -211,6 +210,11 @@ def late_sample(possessions: pl.DataFrame, events: pl.DataFrame, shots: pl.DataF
     (seconds), score (points) and outcome come from ``events``. Threes from 34 ft or farther are
     left out. ``game`` codes are positions in the sorted game IDs of ``events``.
 
+    In ``dropped``, four counts cover only plays within 8 points: ``events_without_shot``,
+    ``misses_without_rebound``, ``rebounds_at_zero`` and ``free_throws_without_foul``. The others
+    cover any margin: ``shots_without_event``, ``makes_with_wrong_score``,
+    ``possessions_with_two_records`` and ``games_without_possessions``.
+
     Raises ``ValueError``, naming the game, if the shot table uses an event number twice, and for
     the reasons given in ``close_possessions``.
     """
@@ -240,7 +244,8 @@ def late_sample(possessions: pl.DataFrame, events: pl.DataFrame, shots: pl.DataF
     must = ~at_end & (pl.col("seconds_left") <= _MUST_S) & (pl.col("margin") <= _MUST_MARGIN)
     made = pl.col("type") == _MADE_SHOT
 
-    fouls = _fouls_giving_two(fourth)
+    behind = _fouls_behind_trips(fourth)
+    fouls = behind.unique(["game", "order"], keep="first", maintain_order=True)
     shooting_fouls = fouls.filter(
         (pl.col("action") == _SHOOTING_FOUL) & (pl.col("margin").abs() <= _CLOSE_POINTS)
     )
@@ -262,6 +267,10 @@ def late_sample(possessions: pl.DataFrame, events: pl.DataFrame, shots: pl.DataF
     late_shots = shots.filter(_FOURTH & (pl.col("period_seconds_left") <= _LATE_S))
     all_field_goals = events.filter(pl.col("type").is_in(_FIELD_GOALS))
     scored = attempts.filter(~pl.col("is_miss"))
+    first_of_two = free_throws.filter(pl.col("action") == _FIRST_OF_TWO)
+    unexplained = first_of_two.join(
+        behind, left_on=["game", "order"], right_on=["game", "trip"], how="anti"
+    )
     silent_games = codes.join(possessions, on="game_id", how="anti")
     return LateSample(
         game_ids=codes["game_id"].to_numpy().astype(np.str_),
@@ -291,6 +300,7 @@ def late_sample(possessions: pl.DataFrame, events: pl.DataFrame, shots: pl.DataF
                 rows.filter(~pl.col("rebounded")).height for rows in misses.values()
             ),
             "rebounds_at_zero": sum(rows.filter(at_zero).height for rows in misses.values()),
+            "free_throws_without_foul": unexplained.height,
             "makes_with_wrong_score": scored.height - scored.filter(pl.col("right_step")).height,
             "possessions_with_two_records": possessions.filter(
                 _LATE_START & (pl.col("records") > 1)

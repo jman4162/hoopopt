@@ -340,7 +340,7 @@ def test_the_foul_behind_free_throws() -> None:
     assert fouls(Game().foul(61, AWAY, 2).two_free_throws(60, HOME)) == 0
     assert fouls(Game().two_free_throws(60, HOME).foul(60, AWAY, 2)) == 0
     # Technical fouls in between are skipped; a foul of no known team is no one's.
-    for code in (11, 16, 17, 18):
+    for code in (11, 16, 17, 18, 32):
         g = Game().foul(60, AWAY, 2).foul(60, AWAY, code).free_throw(60, HOME, 16)
         assert fouls(g.two_free_throws(60, HOME)) == 1, code
     assert fouls(Game().foul(60, AWAY, 2).foul(60, None, 1).two_free_throws(60, HOME)) == 1
@@ -348,6 +348,30 @@ def test_the_foul_behind_free_throws() -> None:
     assert fouls(Game().foul(60, AWAY, 2).two_free_throws(60, HOME).two_free_throws(60, HOME)) == 1
     other = Game(GAME_2).foul(60, AWAY, 2)
     assert sum(_values(_sample(other, Game().two_free_throws(60, HOME)), "s2")) == 0
+
+
+def test_free_throws_with_no_foul_behind_them_are_counted() -> None:
+    def count(g: Game) -> int:
+        return _sample(g).dropped["free_throws_without_foul"]
+
+    assert count(Game().foul(60, AWAY, 2, margin=0).two_free_throws(60, HOME)) == 0
+    assert count(Game().foul(60, AWAY, 3, margin=0).two_free_throws(60, HOME)) == 0  # any kind
+    # No foul, one at another clock, one by the same team, and only a technical foul.
+    assert count(Game().two_free_throws(60, HOME)) == 1
+    assert count(Game().foul(61, AWAY, 2).two_free_throws(60, HOME)) == 1
+    assert count(Game().foul(60, HOME, 2).two_free_throws(60, HOME)) == 1
+    assert count(Game().foul(60, AWAY, 32).two_free_throws(60, HOME)) == 1
+    # Two trips after one foul both have it behind them.
+    g = Game().foul(60, AWAY, 2).two_free_throws(60, HOME).two_free_throws(60, HOME)
+    assert count(g) == 0
+    # Only "1 of 2", late and within 8 points before the free throw.
+    g = Game()
+    for action in (10, 12, 13, 14, 15, 16, 18):
+        g.free_throw(60, HOME, action, margin=0)
+    g.two_free_throws(121, HOME, margin=0).two_free_throws(60, HOME, margin=0, period=5)
+    g.two_free_throws(60, HOME, margin=9).two_free_throws(60, AWAY, margin=-9)
+    assert count(g) == 0
+    assert count(g.two_free_throws(60, HOME, margin=8).two_free_throws(0, AWAY, margin=-8)) == 2
 
 
 def test_shooting_foul_uses_the_score_before_the_foul() -> None:
@@ -628,6 +652,7 @@ def test_every_count_is_present_and_whole() -> None:
         "shots_without_event": 0,
         "misses_without_rebound": 0,
         "rebounds_at_zero": 0,
+        "free_throws_without_foul": 0,
         "makes_with_wrong_score": 0,
         "possessions_with_two_records": 0,
         "games_without_possessions": 1,

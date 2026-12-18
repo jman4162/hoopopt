@@ -68,10 +68,13 @@ class LateSample:
 
     - ``events_without_shot``: field goals within 8 points that the shot table does not hold, or
       holds without a place.
-    - ``shots_without_event``: shots in the shot table that are no field goal in the event file.
+    - ``shots_without_event``: shots in the shot table, at any margin, that are no field goal in
+      the event file.
     - ``misses_without_rebound``: misses r2, r3 or r_ft would count, with no rebound by a known
       team before the next shot or free throw.
     - ``rebounds_at_zero``: such misses whose rebound is at a recorded 0 s.
+    - ``free_throws_without_foul``: free throws "1 of 2" within 8 points with no foul behind them.
+      They stay in ``ft``, but s2 and the waits cannot count their foul.
     - ``makes_with_wrong_score``: made shots and free throws, at any margin, after which the
       recorded score did not rise by their points for their own team only. They stay in the rates.
     - ``possessions_with_two_records``: possessions, at any margin, whose key holds two records.
@@ -98,8 +101,8 @@ class LateRates:
     left, and ``p3`` leaves those shots out. ``s2`` is the share of two-point tries that end in a
     shooting foul worth two free throws. ``ft`` is the free-throw make probability. ``r2``, ``r3``
     and ``r_ft`` are the shares of missed twos, threes and last free throws that the offense
-    rebounds. ``h`` is turnovers per second of possession. ``k`` is the whole number of seconds
-    before a trailing defense fouls on purpose.
+    rebounds. ``h`` is turnovers per second of possession. ``k`` is the whole number of seconds,
+    at least 1, before a trailing defense fouls on purpose.
     """
 
     p2: float
@@ -132,8 +135,9 @@ def estimate_rates(sample: LateSample, weight: ArrayLike | None = None) -> LateR
     ``weight`` is how many times each game counts, one whole number per entry of
     ``sample.game_ids`` (default 1); a bootstrap passes how often each game was drawn. The result
     equals that of a sample in which the games are repeated as often. ``k`` is the median wait,
-    with halves rounded up. Raises ``ValueError``, naming the rate, if a rate has no trials in the
-    games that count.
+    with halves rounded up, and at least 1 s: a foul that took no time would let the two teams
+    trade fouls on a stopped clock without end. Raises ``ValueError``, naming the rate, if a rate
+    has no trials in the games that count.
     """
     counts = _game_counts(weight, len(sample.game_ids))
 
@@ -155,7 +159,7 @@ def estimate_rates(sample: LateSample, weight: ArrayLike | None = None) -> LateR
     return LateRates(
         **shares,
         h=ratio("h", sample.turnovers, sample.seconds),
-        k=math.floor(float(np.median(waits)) + 0.5),
+        k=max(1, math.floor(float(np.median(waits)) + 0.5)),
     )
 
 
