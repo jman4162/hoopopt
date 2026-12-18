@@ -20,6 +20,14 @@ redistributed in this repository; `data/` is gitignored.
 Both repositories mirror NBA.com stats data. NBA.com's terms of use are separate from
 either repository's license and apply to the underlying data.
 
+## Clock
+
+Both sources record the game clock in whole seconds and drop the fraction. The `cdnnba`
+play-by-play files in nba_data keep tenths of a second in the last minute of a period. Over
+2020-21 to 2024-25, 87,905 of 87,907 matched shots with a fractional clock were rounded down
+in the shot data. A recorded 3 s therefore means 3.0 to 3.9 s, and the `period_end` flag
+(recorded clock of 3 s or less) means under 4.0 s. The two exceptions change no flag.
+
 ## Known cross-source differences
 
 The two sources hold the same NBA.com rows, with these exceptions found while reproducing

@@ -10,7 +10,8 @@ the late-game solver are not written yet, and the API will change.
 ## What the data says so far
 
 These results use NBA regular seasons 2020-21 to 2024-25 (1,063,151 shots). "Normal play"
-means more than 3 s left in the period.
+means 4.0 s or more left in the period. The source records whole seconds and drops the
+fraction, so a recorded 3 s can be anything from 3.0 to 3.9 s.
 
 - A 1 ft distance bin counts as supported when it has at least 200 normal-play attempts in
   the four training seasons, 2020-21 to 2023-24. Support ends at 34 ft, so the farthest line

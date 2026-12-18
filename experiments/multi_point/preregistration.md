@@ -71,3 +71,130 @@ band-level make rates for 28-31, 32-35, 36-39 and 40+ ft in 2020-21 to 2024-25. 
 expected support limit is therefore already known: 34 ft at 200 attempts. The rules above
 were not changed after seeing those numbers. `experiments/multi_point/recon_check.py`
 reproduces them from the pinned files.
+
+## Amendment 1, 2026-12-18: calibration details
+
+Written before any model is fit on real make/miss outcomes. Where this section and the text
+above disagree, this section applies.
+
+### What has already been seen
+
+- The band-level counts and make rates in the Disclosure above, by season, including the
+  hold-out season 2024-25. Part 1 of the blog series published the pooled ones.
+- Those rates make the likely answer predictable. At alpha = 0.9 and a three worth about
+  1.08 points, a four-point shot meets the target at a make rate near 24%. The pooled
+  normal-play rate from 32 to 35 ft is 31.2% (495 of 1,586). I expect no supported line at
+  alpha = 0.9, so I expect R1 to be the fallback: 33 ft, "at least this far".
+- The planned model was run on synthetic shots only, to check speed and recovery.
+
+### Clock
+
+The source records whole seconds and drops the fraction. Matching shots to the NBA's live
+play-by-play (nba_data `cdnnba` files) for 2020-21 to 2024-25 gave 87,907 shots with a
+fractional clock, and 87,905 were rounded down. "3 s or less" therefore means under 4.0 s.
+The rule and every count stay the same. Only the wording changes.
+
+### Shots used
+
+- Normal-play three-point attempts (official points = 3) closer than the support limit
+  (34 ft), training seasons 2020-21 to 2023-24.
+- The design said "from 22 ft out". Between 22 and 23.75 ft that mixes long twos with corner
+  threes, so this amendment keeps threes only.
+
+### Model
+
+- logit P(make) = intercept + s(distance) + corner + player.
+- s is a natural cubic spline with knots at 23.75, 25.5, 27.5, 30 and 34 ft. Distances under
+  23.75 ft (corner threes) enter the spline as 23.75.
+- corner is 1 for a three taken at or below the point where the corner line meets the arc
+  (y <= 8.9477 ft).
+- player is one intercept per player, shrunk toward zero with a normal penalty of standard
+  deviation sd. The other terms are not penalized.
+- sd is the value in {0.05, 0.1, 0.15, 0.2, 0.3, 0.5} with the lowest pooled held-out log loss
+  in 5-fold cross-validation on the training seasons. Folds are whole games. A player with no
+  shots in the fitting folds gets an intercept of 0. Ties go to the smaller sd. The bootstrap
+  keeps the chosen sd.
+
+### Reference shooters and benchmark
+
+- The median shooter is the 50th percentile of the player intercepts weighted by each
+  player's attempts in the fitted shots: the smallest intercept whose cumulative share
+  reaches one half. The 90th percentile is defined the same way.
+- e_ref is 3 times the average modeled make rate of that shooter over the locations of all
+  fitted shots, corners included.
+
+### Line rule
+
+- The value of a line at radius r is 4 times the shooter's average modeled make rate from r
+  to r + 1 ft, above the break.
+- Radii from 25 to 33 ft are searched in 0.05 ft steps. 33 ft is `max_supported_line_ft`.
+- The line is the smallest radius whose value is at most alpha * e_ref and stays so at every
+  larger radius searched. With several crossings this picks the last one, so no supported
+  shot beyond the line is worth more than the target.
+- If no radius qualifies, the result is "beyond 33 ft". If 25 ft qualifies, it is "25 ft or
+  closer".
+
+### Bootstrap and R1
+
+- 1,000 draws resample whole games. Each draw refits the spline, the corner term and the
+  player intercepts, then recomputes the reference shooters and e_ref.
+- A "beyond 33 ft" draw counts as larger than every radius. Percentiles are order statistics
+  over all 1,000 draws, so an interval can end at "beyond 33 ft".
+- R1 is the median over all draws at alpha = 0.9 for the median shooter. If that median is
+  "beyond 33 ft", R1 is 33 ft, reported as "at least this far". The share of draws with no
+  supported line is always reported. This replaces "if the bootstrap shows a supported
+  crossing".
+
+### Accuracy margin
+
+For each radius, the required make rate is alpha * e_ref / 4. The margin is the modeled make
+rate just beyond the line minus the required rate, in percentage points, with a 95% bootstrap
+interval. The headline margin is at R1 for the median shooter, at alpha = 0.9 and alpha = 1.0.
+It says how much worse than the model new shooters could be before the line meets the target.
+
+### Five and six points (replaces R2 and R3)
+
+- The five-point line is fixed at 36 ft and the six-point line at 40 ft. Both are what-if
+  cases, and so is every make rate beyond 34 ft.
+- Reason: extending the published band rates on the log-odds scale puts the old targets at
+  about 59 and 76 ft. Half court is 41.75 ft from the rim. The 3 ft spacing rule is dropped
+  because the lines no longer move.
+- Beyond 33.5 ft the what-if make rate is p(33.5) * (33.5 / d)^m, with p(33.5) the shooter's
+  modeled rate and m = 1 (optimistic), 2 (central) or 4 (pessimistic). m = 2 is the rate at
+  which a fixed-size target gets harder to hit when the spread of shots grows in proportion
+  to distance.
+- For each line, the make rate needed to match alpha * e_ref is reported next to the three
+  what-if rates, at alpha = 0.9 and 1.0.
+
+### Hold-out check
+
+- 2024-25 normal-play threes closer than 34 ft, scored once with the model fit on all
+  training shots.
+- Log loss and Brier score against the binned model of this file fit to the same training
+  shots, with a 95% interval on each difference from resampling hold-out games.
+- Reliability in three bands: under 28 ft, 28 to 32 ft, and 32 to 34 ft. Each band compares
+  observed makes with a 95% predictive interval that covers both the bootstrap draws and
+  make/miss chance.
+- The hold-out does not choose or change the model. If the adjusted model has the higher log
+  loss, or observed makes from 32 to 34 ft fall outside the interval, the write-up says so
+  next to the main result.
+
+### Sensitivity runs
+
+None of these can change R1. Each reports its line and its margin at the farthest supported
+radius.
+
+1. Bootstrap that resamples players.
+2. A distance slope per player, shrunk toward zero, with its standard deviation chosen from
+   {0, 0.01, 0.02, 0.03, 0.05} per ft by the same cross-validation. Here the reference
+   shooter's rate at each radius, and e_ref, are attempt-weighted medians over players.
+3. Period-end cut at a recorded clock of 2 s and 5 s.
+4. Minimum support of 100 and 400 attempts. The support limit, the last knot and the farthest
+   line move with it.
+5. e_ref from the raw make rate of the fitted shots.
+6. The binned model in place of the adjusted curve.
+7. alpha = 0.7, 0.8 and 1.0, and the 90th percentile shooter.
+
+### Seed
+
+Folds and bootstraps use seed 20261218.
