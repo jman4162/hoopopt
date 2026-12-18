@@ -13,7 +13,8 @@ that keep those promises.
 
 ## What planning turned up
 
-No model was fit on real make/miss outcomes before Amendment 1 was public.
+The player-adjusted model was not fit on real make/miss outcomes before Amendment 1 was public.
+The binned model was, for part 1. The correction at the end of the preregistration has the details.
 
 - The four-point rule probably finds no line inside the data. At alpha = 0.9 the target make rate
   is about 24%, and the published rate from 32 to 35 ft is 31.2%.

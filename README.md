@@ -20,6 +20,12 @@ fraction, so a recorded 3 s can be anything from 3.0 to 3.9 s.
   44.6% of those attempts.
 - That 31.2% comes from players who chose the shot. It does not estimate how the rest of the
   league would shoot from there.
+- The preregistered rule puts a four-point line at "at least 33 ft". It asks for a four worth at
+  most 90% of a three, at the line and at every larger radius up to 33 ft. In 99.6% of 1,000
+  bootstrap draws of a player-adjusted model, no line from 25 to 33 ft meets that. With 100% in
+  place of 90%, 18.8% of draws do have such a line. The fit uses 2020-21 to 2023-24. The
+  [write-up](experiments/multi_point/results/part2-calibration.md) has the margins, the checks
+  and the limits.
 
 ## What works today
 
@@ -99,8 +105,9 @@ and draws two figures into `runs/part2`. It takes about 10 minutes on a laptop.
 ## Limitations
 
 - **Selection.** Every deep shot in the data was taken by a player who chose it, in a
-  situation where they chose it. The binned rates describe those shots. The player adjustment
-  handles who shot. It does not handle shot quality or when players choose to shoot.
+  situation where they chose it. The binned rates describe those shots. The player-adjusted
+  model adjusts for who shot. It does not adjust for shot quality or when players choose to
+  shoot.
 - **No four-point line exists in the data.** Players and defenses would adapt to a new line,
   and nothing here measures that. Results are conditional on the stated model and make no
   causal claim.
@@ -116,7 +123,7 @@ The code is licensed under Apache-2.0. The shot data comes from
 NBA.com, whose terms of use apply to the underlying data. `DATA_SOURCES.md` lists the pinned
 commits and every known difference between the two. hoopopt is not affiliated with the NBA.
 
-The analysis rules were written down before any model was fit, in
+The analysis rules were written down before the player-adjusted model was fit to real shots, in
 `experiments/multi_point/preregistration.md`.
 
 ## Development

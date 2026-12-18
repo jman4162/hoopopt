@@ -217,3 +217,24 @@ distance curve. The error favors "beyond 33 ft", so it is measured on the real d
 - It cannot change R1 and is not subtracted from any result. If the margin bias at alpha = 0.9
   is larger than 1 point in size, the write-up gives it next to the headline margin. Otherwise
   it goes with the limitations.
+
+### Correction (added 2026-12-18, after the part 2 run)
+
+Lines 3 and 77 and the heading of the recovery check say that no model had been fit to real
+shots. That is too broad. The binned model under "Bins and smoothing" had already been fit to real
+makes and misses:
+
+- `recon_check.py`, added in the same commit as this file (0120c0b, 2026-12-17), fits it to the
+  normal-play shots of the training seasons. The script uses only the attempt counts and the
+  support limit from that fit.
+- `part1_figures.py` (282d8be, 2026-12-17, about two hours after the first version of this file
+  and before Amendment 1) fits it to the training seasons. It also fits it to all five seasons from
+  2020-21 to 2024-25, which include the hold-out season, once for normal play and once for
+  period-end shots. The first figure of part 1 plots the smoothed make rate of each 1 ft bin from
+  22 to 50 ft. "What has already been seen" lists only band-level rates, so it leaves this out.
+
+All three places should read "before the player-adjusted model was fit". That model was first fit
+to real shots in the part 2 run on 2026-12-18.
+
+The rules, the run and the numbers do not change. The binned model in the hold-out check and in
+sensitivity run 6 is fit to the training threes only.
