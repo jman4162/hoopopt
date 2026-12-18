@@ -21,14 +21,30 @@ def filter_valid(df: pl.DataFrame, court: Court) -> tuple[pl.DataFrame, dict[str
     missing = np.isnan(x) | np.isnan(y)
     with np.errstate(invalid="ignore"):
         oob = ~missing & ~in_bounds(court, x, y)
+    no_clock = ~(missing | oob) & df["period_seconds_left"].is_null().to_numpy()
     reasons = {"missing_coordinates": int(missing.sum()), "out_of_bounds": int(oob.sum())}
-    return df.filter(pl.Series(~(missing | oob))), reasons
+    if no_clock.any():
+        reasons["missing_period_clock"] = int(no_clock.sum())
+    return df.filter(pl.Series(~(missing | oob | no_clock))), reasons
 
 
 def to_shot_arrays(df: pl.DataFrame) -> ShotArrays:
     """Convert a stratified, validated frame to :class:`ShotArrays`."""
     if "period_end" not in df.columns:
         raise ValueError("period_end column missing; call add_strata first")
+    for col in (
+        "x_ft",
+        "y_ft",
+        "made",
+        "game_id",
+        "shooter_id",
+        "shooter_name",
+        "season",
+        "period_end",
+    ):
+        n = df[col].null_count()
+        if n:
+            raise ValueError(f"column {col!r} has {n} null values; filter them before conversion")
     codes = df.select(
         (pl.col("game_id").rank("dense").cast(pl.Int64) - 1).alias("game"),
         (pl.col("shooter_id").rank("dense").cast(pl.Int64) - 1).alias("shooter"),

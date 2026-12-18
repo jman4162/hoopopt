@@ -4,6 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import polars as pl
+import pytest
 
 from hoopopt import NBA_COURT
 from hoopopt.data.adapters import read_nba_shotdetail
@@ -57,3 +58,23 @@ def test_shot_arrays_select_and_length_check() -> None:
     except ValueError:
         return
     raise AssertionError("expected ValueError for unequal lengths")
+
+
+def test_null_clock_excluded_and_nulls_rejected() -> None:
+    df = read_nba_shotdetail(FIXTURE).with_columns(
+        pl.Series("period_seconds_left", [703, None, 300], dtype=pl.Int16)
+    )
+    kept, reasons = filter_valid(df, NBA_COURT)
+    assert kept.height == 2 and reasons["missing_period_clock"] == 1
+    # coordinate reasons take precedence, so reasons stay mutually exclusive
+    both = df.with_columns(pl.Series("x_ft", [float("nan"), 0.0, 0.0]))
+    _, r2 = filter_valid(both, NBA_COURT)
+    assert r2["missing_coordinates"] == 1 and r2["missing_period_clock"] == 1
+    with pytest.raises(ValueError, match="period_end"):
+        to_shot_arrays(add_strata(df))
+    with pytest.raises(ValueError, match="game_id"):
+        to_shot_arrays(
+            add_strata(read_nba_shotdetail(FIXTURE)).with_columns(
+                pl.lit(None, dtype=pl.Utf8).alias("game_id")
+            )
+        )
