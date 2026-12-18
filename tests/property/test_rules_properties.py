@@ -1,7 +1,5 @@
-import math
-
 import numpy as np
-from hypothesis import assume, given
+from hypothesis import assume, example, given
 from hypothesis import strategies as st
 
 from hoopopt import NBA_COURT, RadialZone, nba_2025_26
@@ -14,17 +12,14 @@ xs = st.floats(-25, 25)
 ys = st.floats(-5.25, 88.75)
 
 
-@given(
-    theta=st.floats(-math.pi / 2, math.pi / 2),
-    r1=st.floats(0, 80),
-    r2=st.floats(0, 80),
-)
-def test_points_monotone_along_a_ray(theta: float, r1: float, r2: float) -> None:
-    assume(r1 < r2)
-    p1 = (r1 * math.sin(theta), r1 * math.cos(theta))
-    p2 = (r2 * math.sin(theta), r2 * math.cos(theta))
-    assume(bool(in_bounds(NBA_COURT, *p1)) and bool(in_bounds(NBA_COURT, *p2)))
-    assert M.points_for(*p1).item() <= M.points_for(*p2).item()
+@given(x=xs, y=ys, t=st.floats(0, 1))
+# One step over each zone edge; random pairs rarely land on both sides of a single edge.
+@example(x=0.0, y=34.0, t=30 / 34)
+@example(x=0.0, y=38.0, t=34 / 38)
+@example(x=0.0, y=42.0, t=38 / 42)
+def test_points_monotone_along_a_ray(x: float, y: float, t: float) -> None:
+    # The rim is the origin and the court is convex, so (t * x, t * y) is on the court too.
+    assert M.points_for(t * x, t * y).item() <= M.points_for(x, y).item()
 
 
 @given(x=xs, y=ys)
