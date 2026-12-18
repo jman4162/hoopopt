@@ -238,3 +238,100 @@ to real shots in the part 2 run on 2026-12-18.
 
 The rules, the run and the numbers do not change. The binned model in the hold-out check and in
 sensitivity run 6 is fit to the training threes only.
+
+## Amendment 2: late-game solver (2026-12-18)
+
+Written before any late-game make, point or winner was tabulated from the possession files. It
+fixes the solver's inputs, what may be tuned, the test against real games, and what is reported.
+
+### What has already been seen
+
+- Part 1's rates by distance for all five seasons, with period-end shots (recorded clock of 3 s
+  or less) shown separately, and everything in part 2's calibration, including its 2024-25 check.
+- Of the possession files: column names, the layout of one game's first-quarter rows, and counts
+  of possessions. In 2022-23, 11,051 fourth-quarter possessions start with 120 s or less left,
+  and half of them start within 8 points. A margin-by-time cell holds about 100.
+- Published work on other seasons: inpredictable (2016) has teams trailing by 3 late making 15 to
+  30% of their threes and winning 7 to 17% of games in the last 30 s.
+- I expect a four at 33 ft to raise the win chance of teams trailing by 4 or more and to change
+  little for deficits of 1 to 3.
+
+### Data
+
+- Regular-season games in `pbpstats` (possessions) and `nbastats` (shots, free throws, score) from
+  the nba_data commit already pinned. Training: 2020-21 to 2023-24. Test: 2024-25.
+- A late possession is a fourth-quarter possession that starts with 120 s or less on the clock.
+  Clocks are whole seconds, rounded down. Overtime possessions are not used.
+- The offense wins if it has more points when the game ends, overtime included.
+
+### The solver
+
+- State: seconds left (0 to 120), the offense's margin (-20 to 20; a larger lead counts as
+  decided), and the shot clock (24 after a change of possession, 14 after an offensive rebound).
+  A tie at the end is worth 0.5.
+- Each second the defense defends or fouls on purpose, whichever is better for it. A foul takes
+  k seconds and gives two free throws.
+- If it defends, the offense loses the ball with probability h. Otherwise a look in each zone
+  appears with a fixed probability (a2 for a two, a3 for a three), and the offense takes the best
+  look or waits, whichever is better for it.
+- In the last second of the shot clock or the game the offense can always shoot from any zone, at
+  the end-of-clock rate.
+- A shot takes one second. A two can draw a shooting foul worth two free throws. A miss goes to the
+  offense with the rebound rate of its type. After a make the other team has the ball and the clock
+  has stopped, as it does in the last two minutes.
+- Left out: timeouts, three-point shooting fouls, and-ones, team fouls before the bonus, lineups
+  and team strength.
+
+### Rates from the training seasons
+
+All are pooled frequencies over the fourth quarter's last 120 s:
+
+| Rate | Definition |
+|---|---|
+| p2 | two-point make rate, recorded clock over 3 s |
+| p3 | three-point make rate inside 34 ft, recorded clock over 3 s, excluding p3_must shots |
+| p3_must | the same when the offense trails by 3 or more with 24 s or less left |
+| p2_end, p3_end | make rates at a recorded clock of 3 s or less, threes inside 34 ft |
+| s2 | share of two-point trips that end in a shooting foul with two free throws |
+| ft | free-throw make rate |
+| r2, r3, r_ft | offensive rebound rate after a missed two, three and last free throw |
+| h | turnovers per second of possession |
+
+Four-, five- and six-point looks start from the calibration's median shooter: 29.0% for a four at
+33 ft, and the what-if rates at 36 and 40 ft. Each is then moved on the log-odds scale by the same
+amount as late threes: p3, p3_must or p3_end against that shooter's average three (36.7%). A
+second run leaves this move out. Deep misses rebound at r3.
+
+### Tuning
+
+- Three values have no direct measurement: a2 and a3 from {0.02, 0.04, 0.06, 0.08, 0.12} per second,
+  and k from {2, 3, 5} s. The combination with the lowest log loss of the offense winning, over
+  the training seasons' late possessions within 20 points, is used. Ties go to the smaller values.
+- Nothing else is tuned. Deep looks appear at a3, with runs at half and at twice a3.
+
+### Test against real games
+
+- Scored once on 2024-25 late possessions with a margin of -8 to 8, under today's rules.
+- Cells: each margin by time left at the start (0-24, 25-60, 61-120 s), 51 in all. A cell's gap is
+  the mean predicted win chance minus the share of possessions whose offense won.
+- The solver passes if the average size of the gaps, weighted by possessions, is at most 5
+  points, and the weighted mean gap for teams trailing by 1 to 6 is at most 5 points in size.
+- With about 100 possessions in a cell, chance alone gives an average gap near 3 points. The same
+  figure for each training season is reported next to the test.
+- If it fails, the write-up says so and reports differences between rule sets only.
+
+### Rule sets and results
+
+- A: today's rules. B: A plus a four at 33 ft. C: B plus a five at 36 ft. D: C plus a six at 40 ft.
+  C and D run at the optimistic, central and pessimistic rates.
+- Main result: the change in win chance from A to B for a team with the ball, trailing by 4 with
+  24 s left.
+- Also reported, whatever they show: A to D for deficits of 1 to 12 at 24, 60 and 120 s, and which
+  shot the solver takes.
+- Intervals: 200 draws that resample training games for the rates and take the four-point rate from
+  the calibration's bootstrap. a2, a3 and k stay fixed.
+- Checks that must hold before any result is read: the hand-computed last shot (trailing by 4 with
+  make rates of 24, 18 and 12% for four, five and six points gives 12, 18 and 12%), the exact
+  solver inside the 99% interval of a simulation of the same model, and no change when no line is
+  added.
+- Seed 20261218.
