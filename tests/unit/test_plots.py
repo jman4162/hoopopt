@@ -2,6 +2,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 
+import io
 from collections.abc import Iterator
 
 import matplotlib.pyplot as plt
@@ -122,6 +123,26 @@ def test_court_draws_each_arc() -> None:
     assert "36 ft" in labels and "40 ft" in labels
     assert sum("ft" in s for s in labels) >= 3
     assert fig.axes[0].get_aspect() == 1.0
+
+
+@pytest.mark.parametrize(
+    "x,y",
+    [
+        ([], []),  # no shots at all
+        ([0.0, 1.0], [5.0, 3.0]),  # every shot inside min_distance_ft
+        ([0.0], [60.0]),  # every long shot above y_max_ft
+    ],
+)
+def test_court_with_no_kept_shots_draws_court_and_arcs(x: list[float], y: list[float]) -> None:
+    r = nba_2025_26().with_zones(RadialZone(4, 32.0))
+    fig = court_figure(np.array(x), np.array(y), r, extra_arcs_ft=(36.0,), support_limit_ft=34.0)
+    assert len(fig.axes) == 1  # no colorbar
+    ax = fig.axes[0]
+    assert not ax.collections  # no hexbin
+    labels = [t.get_text() for t in ax.texts]
+    assert "4 pt \u00b7 32 ft" in labels and "36 ft" in labels
+    assert len(ax.get_lines()) >= 5  # court outline, lane, 3 pt line, two arcs
+    fig.savefig(io.BytesIO(), format="png")
 
 
 def test_concentration_bars() -> None:

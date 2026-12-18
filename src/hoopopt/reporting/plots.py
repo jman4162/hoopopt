@@ -211,7 +211,11 @@ def court_figure(
     y_max_ft: float = 50.0,
     gridsize: int = 45,
 ) -> Figure:
-    """Half court with a log-scale hexbin of long attempts and the candidate scoring arcs."""
+    """Half court with a log-scale hexbin of long attempts and the candidate scoring arcs.
+
+    When no shot is at least ``min_distance_ft`` out and inside the drawn court, the hexbin
+    and its colorbar are left out and the court and arcs are still drawn.
+    """
     court = ruleset.court
     x = np.asarray(x_ft, dtype=np.float64)
     y = np.asarray(y_ft, dtype=np.float64)
@@ -222,22 +226,23 @@ def court_figure(
     fig = _new_figure(figsize=(7.0, 7.4))
     ax = fig.add_subplot(111)
     ax.set_facecolor("white")
-    hb = ax.hexbin(
-        x[keep],
-        y[keep],
-        gridsize=gridsize,
-        extent=(-hw, hw, court.baseline_y_ft, y_max_ft),
-        norm=LogNorm(),
-        mincnt=1,
-        cmap="Blues",
-        linewidths=0.2,
-        edgecolors="none",
-    )
-    cbar = fig.colorbar(hb, ax=ax, shrink=0.6, pad=0.02)
-    cbar.set_label(
-        f"Attempts per hexagon beyond {min_distance_ft:g} ft (log scale)", fontsize=_FONT
-    )
-    cbar.ax.tick_params(labelsize=_FONT, colors=PALETTE["muted"])
+    if keep.any():  # LogNorm has no valid limits for an empty hexbin
+        hb = ax.hexbin(
+            x[keep],
+            y[keep],
+            gridsize=gridsize,
+            extent=(-hw, hw, court.baseline_y_ft, y_max_ft),
+            norm=LogNorm(),
+            mincnt=1,
+            cmap="Blues",
+            linewidths=0.2,
+            edgecolors="none",
+        )
+        cbar = fig.colorbar(hb, ax=ax, shrink=0.6, pad=0.02)
+        cbar.set_label(
+            f"Attempts per hexagon beyond {min_distance_ft:g} ft (log scale)", fontsize=_FONT
+        )
+        cbar.ax.tick_params(labelsize=_FONT, colors=PALETTE["muted"])
 
     _draw_court(ax, court, y_max_ft)
     tx, ty = three_point_line_points(
