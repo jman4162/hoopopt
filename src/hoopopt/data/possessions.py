@@ -64,17 +64,20 @@ def read_possessions(path: str | Path) -> pl.DataFrame:
     """Read a pbpstats file (.tar.xz or .csv) into one row per regular-season possession.
 
     The source has one row per event of a possession. Rows with the same game, period, defense,
-    start and end are one possession.
+    start and end are one possession. Five that start and end in the same second hold two
+    different records each; those take every value from the record listed first.
 
     Columns: ``season``; ``game_id`` ("nba:0022200001"); ``period`` (5 and up is overtime);
     ``defense`` (team abbreviation, the source's OPPONENT); ``start_s`` and ``end_s`` (whole
     seconds left in the period); ``start_margin`` (points, the offense's score minus the
-    defense's); ``turnovers``; ``clock_violation`` (a shot-clock violation); and ``order``, the
-    position in the file. The file groups a period's possessions by defense and lists nearly all
-    of them from the last to the first, so ``order`` is not time order.
+    defense's); ``turnovers``; ``clock_violation`` (a shot-clock violation); ``records``, the number
+    of different records under the key (1 for nearly every row); and ``order``, the position in the
+    file. The file groups a period's possessions by defense and lists nearly all of them from the
+    last to the first, so ``order`` is not time order.
 
     Raises ``ValueError``, naming the game, for a cell that cannot be read, a missing defense, a
-    third defense in one game, or one possession key with different contents.
+    third defense in one game, or a possession with two different records that starts and ends in
+    different seconds.
     """
     raw = _read_regular_season(Path(path), "GAMEID")
     rows = raw.with_columns(
@@ -91,16 +94,16 @@ def read_possessions(path: str | Path) -> pl.DataFrame:
     _require(defenses["defense"] <= 2, defenses, "OPPONENT names a third team")
 
     # DESCRIPTION and URL belong to one event; every other source column to the possession.
-    contents = pl.struct(set(raw.columns) - {"DESCRIPTION", "URL"})
+    record = pl.struct(set(raw.columns) - {"DESCRIPTION", "URL"})
     possessions = rows.group_by(_POSSESSION_KEY, maintain_order=True).agg(
         pl.col("season", "start_margin", "turnovers", "clock_violation").first(),
-        contents.n_unique().alias("versions"),
+        record.n_unique().cast(pl.Int64).alias("records"),
     )
-    mixed = possessions.filter(pl.col("versions") > 1)
+    mixed = possessions.filter((pl.col("records") > 1) & (pl.col("start_s") != pl.col("end_s")))
     if mixed.height:
         game, period, defense, start_s, end_s = mixed.select(_POSSESSION_KEY).row(0)
         raise ValueError(
-            f"{mixed.height} possession keys have rows with different contents; the first is "
+            f"{mixed.height} possessions longer than 0 s have two different records; the first is "
             f"game {game}, period {period}, defense {defense}, {start_s} s to {end_s} s"
         )
     return possessions.select(
@@ -109,6 +112,7 @@ def read_possessions(path: str | Path) -> pl.DataFrame:
         "start_margin",
         "turnovers",
         "clock_violation",
+        "records",
         pl.int_range(pl.len(), dtype=pl.Int64).alias("order"),
     )
 

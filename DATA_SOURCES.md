@@ -32,10 +32,11 @@ Irregularities in the files:
 
 - `pbpstats_2023` has no rows for games 0022301177 and 0022301195. `nbastats_2023` and
   `shotdetail_2023` have both.
-- Five possession keys have rows with different contents: two in 2021-22, one in 2022-23 and two
-  in 2023-24. Each of the five starts and ends in the same second. In game 0022100336, Q1, 488 s,
-  the rows are two possessions of one team, each ending in a turnover. `read_possessions` raises
-  an error on these three files.
+- Five possession keys hold two different records: two in 2021-22, one in 2022-23 and two in
+  2023-24. Each of the five starts and ends in the same second. In game 0022100336, Q1, 488 s, the
+  records are two possessions of one team, each ending in a turnover. `read_possessions` keeps one
+  possession per key, takes the record listed first and gives the number of records in `records`.
+  It raises an error if a possession longer than 0 s has two records; none does.
 - `pbpstats` groups a period's possessions by defense and lists nearly all of them from the last to
   the first, so its file order is not time order.
 - `nbastats` repeats 104 rows in full, event number included (74 of them in 2020-21).

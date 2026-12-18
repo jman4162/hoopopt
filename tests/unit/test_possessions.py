@@ -79,6 +79,7 @@ def test_possession_columns() -> None:
         "start_margin",
         "turnovers",
         "clock_violation",
+        "records",
         "order",
     ]
     assert set(df["season"]) == {"2022-23"}
@@ -101,6 +102,7 @@ def test_rows_of_one_possession_collapse_to_one() -> None:
         "start_margin": -2,
         "turnovers": 0,
         "clock_violation": False,
+        "records": 1,
         "order": 4,
     }
     # File order is kept: the source lists a defense's possessions from the last to the first.
@@ -130,13 +132,35 @@ def test_shot_clock_violation_is_flagged() -> None:
     assert (bad_pass["turnovers"], bad_pass["clock_violation"]) == (1, False)
 
 
-def test_same_key_with_other_contents_is_an_error(tmp_path: Path) -> None:
-    def edit(rows: Rows) -> Rows:
-        twin = next(r for r in rows if r["GAMEID"] == "22200901" and r["STARTTIME"] == "10:28")
-        return [*rows, twin | {"EVENTS": "[TMA] Aspen Turnover: Inbound\n", "TURNOVERS": "1"}]
+def _two_records(end: str, *, swap: bool = False) -> Callable[[Rows], Rows]:
+    """Add two records, 10:28 to ``end``, for one key: a lost ball in two rows, then a violation."""
 
-    with pytest.raises(ValueError, match=r"0022200901.*period 1.*TMB.*628.*604"):
-        read_possessions(_edited(tmp_path, POSSESSIONS, edit))
+    def edit(rows: Rows) -> Rows:
+        old = next(r for r in rows if r["GAMEID"] == "22200901" and r["STARTTIME"] == "10:28")
+        lost = old | {"ENDTIME": end, "EVENTS": "[TMA] Ash Turnover: Lost Ball\n"}
+        violation = old | {"ENDTIME": end, "STARTSCOREDIFFERENTIAL": "-5", "TURNOVERS": "0"}
+        records = [[lost, lost | {"DESCRIPTION": "Briar STEAL (2 STL)"}], [violation]]
+        if swap:
+            records.reverse()
+        return [*(r for r in rows if r is not old), *records[0], *records[1]]
+
+    return edit
+
+
+def test_zero_length_key_with_two_records_is_one_possession(tmp_path: Path) -> None:
+    got = []
+    for swap in (False, True):
+        df = read_possessions(_edited(tmp_path, POSSESSIONS, _two_records("10:28", swap=swap)))
+        # One row for the key, with every value from the record listed first.
+        p = _possession(df, GAME, 1, 628)
+        got.append((p["start_margin"], p["turnovers"], p["clock_violation"], p["records"]))
+        assert p["end_s"] == 628 and df.filter(pl.col("records") != 1).height == 1
+    assert got == [(-2, 1, False, 2), (-5, 0, True, 2)]
+
+
+def test_longer_key_with_two_records_is_an_error(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match=r"0022200901.*period 1.*TMB.*628 s to 627 s"):
+        read_possessions(_edited(tmp_path, POSSESSIONS, _two_records("10:27")))
 
 
 def test_unknown_defense_abbreviation_is_an_error(tmp_path: Path) -> None:
