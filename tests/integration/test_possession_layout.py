@@ -16,6 +16,8 @@ from hoopopt.data.possessions import first_quarter_layout, read_events, read_pos
 GAMES = {"2020": 1_080, "2021": 1_230, "2022": 1_230, "2023": 1_228, "2024": 1_230}
 # Games in the event file for which the source has no possessions.
 NO_POSSESSIONS = {"2023": {"nba:0022301177", "nba:0022301195"}}
+# Makes after which the recorded score did not rise by their points; DATA_SOURCES.md has the causes.
+SCORE_STEPS_WRONG = {"2020": 4, "2021": 10, "2022": 9, "2023": 2, "2024": 6}
 
 pytestmark = pytest.mark.data
 
@@ -33,5 +35,6 @@ def test_first_quarter_layout(
     assert layout["clock_backward"] == 0
     assert layout["margin_agreement"] >= 0.99
     assert layout["games"] == GAMES[start_year]
+    assert layout["score_steps_wrong"] == SCORE_STEPS_WRONG[start_year]
     missing = set(events["game_id"]) - set(possessions["game_id"])
     assert missing == NO_POSSESSIONS.get(start_year, set())

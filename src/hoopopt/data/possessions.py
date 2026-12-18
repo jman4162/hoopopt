@@ -152,9 +152,12 @@ def read_events(path: str | Path) -> pl.DataFrame:
     kept); ``period``; ``seconds_left`` (whole seconds in the period); ``type`` and ``action``
     (the source's codes); ``team`` (abbreviation of PLAYER1's team, or of the team itself for a
     team rebound or turnover, which holds the team's ID as PLAYER1_ID; null where the source names
-    neither); ``is_miss`` (a missed field goal or free throw); ``home_team`` and ``away_team``; and
-    both teams' points before and after the event. SCORE is "visitor - home". The score before an
-    event is the last SCORE on an earlier row of the same game, in any period, or 0-0.
+    neither); ``is_miss`` (a missed field goal or free throw); ``points`` (what the attempt is
+    worth, made or missed: 1 for a free throw, 3 for a field goal whose text says 3PT, 2 for any
+    other; null for every other event); ``home_team`` and ``away_team``; and both teams' points
+    before and after the event. SCORE is "visitor - home". The score before an event is the last
+    SCORE on an earlier row of the same game, in any period, or 0-0. It is taken as recorded:
+    ``first_quarter_layout`` counts the makes it does not fit.
 
     Raises ``ValueError``, naming the game, for a cell that cannot be read, an event number used
     for two different events, or a game without exactly one home and one away team.
@@ -186,9 +189,9 @@ def read_events(path: str | Path) -> pl.DataFrame:
         )
         .unique()
     )
-    miss_text = pl.any_horizontal(
-        pl.col("HOMEDESCRIPTION", "VISITORDESCRIPTION").str.starts_with("MISS ").fill_null(False)
-    )
+    texts = pl.col("HOMEDESCRIPTION", "VISITORDESCRIPTION").fill_null("")
+    miss_text = pl.any_horizontal(texts.str.starts_with("MISS "))
+    three_text = pl.any_horizontal(texts.str.contains("3PT", literal=True))
     events = (
         rows.join(_home_and_away(rows), on="game_id", how="left")
         .join(team_ids, on=["game_id", "PLAYER1_ID"], how="left", validate="m:1")
@@ -198,6 +201,12 @@ def read_events(path: str | Path) -> pl.DataFrame:
             (
                 (pl.col("type") == _MISSED_SHOT) | ((pl.col("type") == _FREE_THROW) & miss_text)
             ).alias("is_miss"),
+            pl.when(pl.col("type") == _FREE_THROW)
+            .then(1)
+            .when(pl.col("type").is_in((_MADE_SHOT, _MISSED_SHOT)))
+            .then(pl.when(three_text).then(3).otherwise(2))
+            .cast(pl.Int64)
+            .alias("points"),
             pl.col("home_after", "away_after").forward_fill().over("game_id").fill_null(0),
         )
         .with_columns(
@@ -216,6 +225,7 @@ def read_events(path: str | Path) -> pl.DataFrame:
         "action",
         "team",
         "is_miss",
+        "points",
         "home_team",
         "away_team",
         "home_before",
@@ -285,7 +295,8 @@ def first_quarter_layout(possessions: pl.DataFrame, events: pl.DataFrame) -> dic
     - ``chain_breaks``: possessions, in time order, that do not start where the last one ended.
     - ``margin_agreement``: share (0 to 1) of possessions whose ``start_margin`` equals a score
       that stood during the second they start in, seen from the offense's side.
-    - ``scores_unread``: makes after which the recorded score has not changed.
+    - ``score_steps_wrong``: makes after which the recorded score did not rise by exactly the
+      make's points for its own team and by 0 for the other.
     """
     possessions = possessions.filter(pl.col("period") == 1)
     events = events.filter(pl.col("period") == 1).sort("order")
@@ -303,8 +314,12 @@ def first_quarter_layout(possessions: pl.DataFrame, events: pl.DataFrame) -> dic
     in_time_order = possessions.sort("game_id", "start_s", "end_s", descending=[False, True, True])
     broken = pl.col("start_s") != pl.col("end_s").shift(1).over("game_id")
     made = pl.col("type").is_in((_MADE_SHOT, _FREE_THROW)) & ~pl.col("is_miss")
-    same_score = (pl.col("home_before") == pl.col("home_after")) & (
-        pl.col("away_before") == pl.col("away_after")
+    home_step = pl.col("home_after") - pl.col("home_before")
+    away_step = pl.col("away_after") - pl.col("away_before")
+    for_home = (home_step == pl.col("points")) & (away_step == 0)
+    for_away = (away_step == pl.col("points")) & (home_step == 0)
+    right_step = ((pl.col("team") == pl.col("home_team")) & for_home) | (
+        (pl.col("team") == pl.col("away_team")) & for_away
     )
     return {
         "possessions": possessions.height,
@@ -313,5 +328,5 @@ def first_quarter_layout(possessions: pl.DataFrame, events: pl.DataFrame) -> dic
         "clock_backward": events.filter(backward).height,
         "chain_breaks": in_time_order.filter(broken).height,
         "margin_agreement": _margin_agreement(possessions, events),
-        "scores_unread": events.filter(made & same_score).height,
+        "score_steps_wrong": events.filter(made & ~right_step.fill_null(False)).height,
     }

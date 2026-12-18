@@ -19,6 +19,7 @@ from hoopopt.data.provenance import PINNED_FILES
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
 POSSESSIONS = FIXTURES / "pbpstats_small.csv"
 EVENTS = FIXTURES / "nbastats_small.csv"
+SCORE_STEPS = FIXTURES / "nbastats_score_steps.csv"  # one short game per kind of wrong step
 GAME = "nba:0022200901"  # decided in regulation, the visitor wins 10-8
 OVERTIME_GAME = "nba:0022200902"  # 4-4 after the fourth quarter, the home team wins 7-5
 
@@ -185,6 +186,7 @@ def test_event_columns() -> None:
         "action",
         "team",
         "is_miss",
+        "points",
         "home_team",
         "away_team",
         "home_before",
@@ -194,7 +196,7 @@ def test_event_columns() -> None:
     ]
     assert set(df["season"]) == {"2022-23"}
     assert df["order"].to_list() == list(range(df.height))
-    assert sum(df.drop("team").null_count().row(0)) == 0
+    assert sum(df.drop("team", "points").null_count().row(0)) == 0
     teams = df.select("game_id", "home_team", "away_team").unique().sort("game_id").rows()
     assert teams == [(GAME, "TMA", "TMB"), (OVERTIME_GAME, "TMC", "TMD")]
 
@@ -245,6 +247,17 @@ def test_misses_are_shots_and_free_throws_only() -> None:
     df = read_events(EVENTS)
     missed = df.filter(pl.col("is_miss")).select("game_id", "event_id").rows()
     assert missed == [(GAME, 8), (GAME, 15), (GAME, 21), (OVERTIME_GAME, 7)]
+
+
+def test_points_are_what_the_attempt_is_worth() -> None:
+    df = read_events(EVENTS)
+    worth = {e: _event(df, GAME, e)["points"] for e in (7, 8, 12, 14, 15, 21)}
+    # A two, a missed three, a three, a free throw, a missed free throw, a blocked two.
+    assert worth == {7: 2, 8: 3, 12: 3, 14: 1, 15: 1, 21: 2}
+    attempt = pl.col("type").is_in([1, 2, 3])
+    assert df.filter(attempt)["points"].null_count() == 0
+    assert df.filter(~attempt)["points"].drop_nulls().len() == 0
+    assert df["points"].dtype == pl.Int64
 
 
 def test_events_stay_in_file_order() -> None:
@@ -333,7 +346,7 @@ def test_first_quarter_layout_of_a_clean_file() -> None:
         "clock_backward": 0,
         "chain_breaks": 0,
         "margin_agreement": 1.0,
-        "scores_unread": 0,
+        "score_steps_wrong": 0,
     }
 
 
@@ -399,9 +412,37 @@ def test_layout_margin_takes_any_score_of_the_start_second(tmp_path: Path) -> No
         assert layout["margin_agreement"] == pytest.approx(share)
 
 
-def test_layout_counts_unread_scores(tmp_path: Path) -> None:
-    edit = _set("SCORE", "", GAME_ID="22200901", EVENTNUM="12")
-    assert _layout(events=_edited(tmp_path, EVENTS, edit))["scores_unread"] == 1
+@pytest.mark.parametrize(
+    ("game", "wrong"),
+    [
+        pytest.param("0022200903", 1, id="replay row already holds a three: the score stays"),
+        pytest.param("0022200904", 1, id="replay row already holds both free throws: it falls"),
+        pytest.param("0022200905", 1, id="replay row shows an older score: both teams rise"),
+        pytest.param("0022200906", 3, id="SCORE follows EVENTNUM, the rows follow the clock"),
+        pytest.param("0022200907", 1, id="points go to the other team"),
+        pytest.param("0022200908", 1, id="points are split between the teams"),
+        pytest.param("0022200909", 1, id="a three adds two"),
+        pytest.param("0022200910", 0, id="points before the tip: every step is right"),
+        pytest.param("0022200912", 1, id="both teams rise and the margin fits"),
+        pytest.param("0022200911", 0, id="a replay row moves the score and no make follows"),
+    ],
+)
+def test_layout_counts_wrong_score_steps(game: str, wrong: int) -> None:
+    events = read_events(SCORE_STEPS).filter(pl.col("game_id") == f"nba:{game}")
+    assert events.height >= 4
+    layout = first_quarter_layout(read_possessions(POSSESSIONS), events)
+    assert layout["score_steps_wrong"] == wrong
+
+
+def test_blank_score_and_unknown_team_are_wrong_steps(tmp_path: Path) -> None:
+    # The three has no SCORE, so the free throw after it adds four.
+    blank = _set("SCORE", "", GAME_ID="22200901", EVENTNUM="12")
+    assert _layout(events=_edited(tmp_path, EVENTS, blank))["score_steps_wrong"] == 2
+    no_team = read_events(EVENTS).with_columns(
+        pl.when(pl.col("event_id") == 12).then(None).otherwise("team").alias("team")
+    )
+    layout = first_quarter_layout(read_possessions(POSSESSIONS), no_team)
+    assert layout["score_steps_wrong"] == 1
 
 
 def test_new_pins_do_not_enter_the_calibration_filter() -> None:

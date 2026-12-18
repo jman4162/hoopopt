@@ -1,0 +1,52 @@
+GAME_ID,EVENTNUM,EVENTMSGTYPE,EVENTMSGACTIONTYPE,PERIOD,WCTIMESTRING,PCTIMESTRING,HOMEDESCRIPTION,NEUTRALDESCRIPTION,VISITORDESCRIPTION,SCORE,SCOREMARGIN,PERSON1TYPE,PLAYER1_ID,PLAYER1_NAME,PLAYER1_TEAM_ID,PLAYER1_TEAM_CITY,PLAYER1_TEAM_NICKNAME,PLAYER1_TEAM_ABBREVIATION,PERSON2TYPE,PLAYER2_ID,PLAYER2_NAME,PLAYER2_TEAM_ID,PLAYER2_TEAM_CITY,PLAYER2_TEAM_NICKNAME,PLAYER2_TEAM_ABBREVIATION,PERSON3TYPE,PLAYER3_ID,PLAYER3_NAME,PLAYER3_TEAM_ID,PLAYER3_TEAM_CITY,PLAYER3_TEAM_NICKNAME,PLAYER3_TEAM_ABBREVIATION,VIDEO_AVAILABLE_FLAG
+22200903,2,12,0,1,7:10 PM,12:00,,,,,,0,0,,,,,,0,0,,,,,,0,0,,,,,,0
+22200903,3,1,1,1,7:10 PM,11:40,Ash 12' Jump Shot (2 PTS),,,0 - 2,2,4,900101,Ash,1610699901,Alder City,Alders,TMA,0,0,,,,,,0,0,,,,,,0
+22200903,4,1,1,1,7:10 PM,11:20,,,Beech 9' Jump Shot (2 PTS),2 - 2,TIE,5,900201,Beech,1610699902,Birch Bay,Birches,TMB,0,0,,,,,,0,0,,,,,,0
+22200903,6,18,4,1,7:10 PM,10:50,,,,5 - 2,-3,0,0,,,,,,0,0,,,,,,0,0,,,,,,0
+22200903,5,1,1,1,7:10 PM,10:50,,,Beech 25' 3PT Jump Shot (5 PTS),5 - 2,-3,5,900201,Beech,1610699902,Birch Bay,Birches,TMB,0,0,,,,,,0,0,,,,,,0
+22200903,7,1,1,1,7:10 PM,10:30,Aspen 3' Layup (2 PTS),,,5 - 4,-1,4,900102,Aspen,1610699901,Alder City,Alders,TMA,0,0,,,,,,0,0,,,,,,0
+22200904,2,12,0,1,7:10 PM,12:00,,,,,,0,0,,,,,,0,0,,,,,,0,0,,,,,,0
+22200904,3,1,1,1,7:10 PM,11:40,Ash 12' Jump Shot (2 PTS),,,0 - 2,2,4,900101,Ash,1610699901,Alder City,Alders,TMA,0,0,,,,,,0,0,,,,,,0
+22200904,4,1,1,1,7:10 PM,11:20,,,Beech 9' Jump Shot (2 PTS),2 - 2,TIE,5,900201,Beech,1610699902,Birch Bay,Birches,TMB,0,0,,,,,,0,0,,,,,,0
+22200904,5,18,4,1,7:10 PM,10:50,,,,4 - 2,-2,0,0,,,,,,0,0,,,,,,0,0,,,,,,0
+22200904,6,3,11,1,7:10 PM,10:50,,,Briar Free Throw 1 of 2 (1 PTS),3 - 2,-1,5,900202,Briar,1610699902,Birch Bay,Birches,TMB,0,0,,,,,,0,0,,,,,,0
+22200904,7,3,12,1,7:10 PM,10:50,,,Briar Free Throw 2 of 2 (2 PTS),4 - 2,-2,5,900202,Briar,1610699902,Birch Bay,Birches,TMB,0,0,,,,,,0,0,,,,,,0
+22200905,2,12,0,1,7:10 PM,12:00,,,,,,0,0,,,,,,0,0,,,,,,0,0,,,,,,0
+22200905,3,1,1,1,7:10 PM,11:40,Ash 12' Jump Shot (2 PTS),,,0 - 2,2,4,900101,Ash,1610699901,Alder City,Alders,TMA,0,0,,,,,,0,0,,,,,,0
+22200905,4,1,1,1,7:10 PM,11:20,,,Beech 9' Jump Shot (2 PTS),2 - 2,TIE,5,900201,Beech,1610699902,Birch Bay,Birches,TMB,0,0,,,,,,0,0,,,,,,0
+22200905,5,1,1,1,7:10 PM,10:50,,,Beech 25' 3PT Jump Shot (5 PTS),5 - 2,-3,5,900201,Beech,1610699902,Birch Bay,Birches,TMB,0,0,,,,,,0,0,,,,,,0
+22200905,6,18,4,1,7:10 PM,10:40,,,,2 - 2,TIE,0,0,,,,,,0,0,,,,,,0,0,,,,,,0
+22200905,7,1,1,1,7:10 PM,10:30,Aspen 3' Layup (2 PTS),,,5 - 4,-1,4,900102,Aspen,1610699901,Alder City,Alders,TMA,0,0,,,,,,0,0,,,,,,0
+22200906,2,12,0,1,7:10 PM,12:00,,,,,,0,0,,,,,,0,0,,,,,,0,0,,,,,,0
+22200906,3,1,1,1,7:10 PM,11:40,Ash 12' Jump Shot (2 PTS),,,0 - 2,2,4,900101,Ash,1610699901,Alder City,Alders,TMA,0,0,,,,,,0,0,,,,,,0
+22200906,4,1,1,1,7:10 PM,11:20,,,Beech 9' Jump Shot (2 PTS),2 - 2,TIE,5,900201,Beech,1610699902,Birch Bay,Birches,TMB,0,0,,,,,,0,0,,,,,,0
+22200906,6,1,1,1,7:10 PM,10:50,Aspen 3' Layup (2 PTS),,,5 - 4,-1,4,900102,Aspen,1610699901,Alder City,Alders,TMA,0,0,,,,,,0,0,,,,,,0
+22200906,5,1,1,1,7:10 PM,10:45,,,Beech 25' 3PT Jump Shot (5 PTS),5 - 2,-3,5,900201,Beech,1610699902,Birch Bay,Birches,TMB,0,0,,,,,,0,0,,,,,,0
+22200906,7,1,1,1,7:10 PM,10:30,Aspen 3' Layup (2 PTS),,,5 - 6,1,4,900102,Aspen,1610699901,Alder City,Alders,TMA,0,0,,,,,,0,0,,,,,,0
+22200907,2,12,0,1,7:10 PM,12:00,,,,,,0,0,,,,,,0,0,,,,,,0,0,,,,,,0
+22200907,3,1,1,1,7:10 PM,11:40,Ash 12' Jump Shot (2 PTS),,,0 - 2,2,4,900101,Ash,1610699901,Alder City,Alders,TMA,0,0,,,,,,0,0,,,,,,0
+22200907,4,1,1,1,7:10 PM,11:20,,,Beech 9' Jump Shot (2 PTS),2 - 2,TIE,5,900201,Beech,1610699902,Birch Bay,Birches,TMB,0,0,,,,,,0,0,,,,,,0
+22200907,5,1,1,1,7:10 PM,10:50,Aspen 3' Layup (2 PTS),,,4 - 2,-2,4,900102,Aspen,1610699901,Alder City,Alders,TMA,0,0,,,,,,0,0,,,,,,0
+22200908,2,12,0,1,7:10 PM,12:00,,,,,,0,0,,,,,,0,0,,,,,,0,0,,,,,,0
+22200908,3,1,1,1,7:10 PM,11:40,Ash 12' Jump Shot (2 PTS),,,0 - 2,2,4,900101,Ash,1610699901,Alder City,Alders,TMA,0,0,,,,,,0,0,,,,,,0
+22200908,4,1,1,1,7:10 PM,11:20,,,Beech 9' Jump Shot (2 PTS),2 - 2,TIE,5,900201,Beech,1610699902,Birch Bay,Birches,TMB,0,0,,,,,,0,0,,,,,,0
+22200908,5,1,1,1,7:10 PM,10:50,Aspen 3' Layup (2 PTS),,,3 - 3,TIE,4,900102,Aspen,1610699901,Alder City,Alders,TMA,0,0,,,,,,0,0,,,,,,0
+22200909,2,12,0,1,7:10 PM,12:00,,,,,,0,0,,,,,,0,0,,,,,,0,0,,,,,,0
+22200909,3,1,1,1,7:10 PM,11:40,Ash 12' Jump Shot (2 PTS),,,0 - 2,2,4,900101,Ash,1610699901,Alder City,Alders,TMA,0,0,,,,,,0,0,,,,,,0
+22200909,4,1,1,1,7:10 PM,11:20,,,Beech 9' Jump Shot (2 PTS),2 - 2,TIE,5,900201,Beech,1610699902,Birch Bay,Birches,TMB,0,0,,,,,,0,0,,,,,,0
+22200909,5,1,1,1,7:10 PM,10:50,,,Beech 25' 3PT Jump Shot (5 PTS),4 - 2,-2,5,900201,Beech,1610699902,Birch Bay,Birches,TMB,0,0,,,,,,0,0,,,,,,0
+22200910,2,12,0,1,7:10 PM,12:00,,,,0 - 1,1,0,0,,,,,,0,0,,,,,,0,0,,,,,,0
+22200910,3,1,1,1,7:10 PM,11:40,Ash 12' Jump Shot (2 PTS),,,0 - 3,3,4,900101,Ash,1610699901,Alder City,Alders,TMA,0,0,,,,,,0,0,,,,,,0
+22200910,4,1,1,1,7:10 PM,11:20,,,Beech 9' Jump Shot (2 PTS),2 - 3,1,5,900201,Beech,1610699902,Birch Bay,Birches,TMB,0,0,,,,,,0,0,,,,,,0
+22200910,5,1,1,1,7:10 PM,10:50,,,Beech 25' 3PT Jump Shot (5 PTS),5 - 3,-2,5,900201,Beech,1610699902,Birch Bay,Birches,TMB,0,0,,,,,,0,0,,,,,,0
+22200910,6,1,1,1,7:10 PM,10:30,Aspen 3' Layup (2 PTS),,,5 - 5,TIE,4,900102,Aspen,1610699901,Alder City,Alders,TMA,0,0,,,,,,0,0,,,,,,0
+22200911,2,12,0,1,7:10 PM,12:00,,,,,,0,0,,,,,,0,0,,,,,,0,0,,,,,,0
+22200911,3,1,1,1,7:10 PM,11:40,Ash 12' Jump Shot (2 PTS),,,0 - 2,2,4,900101,Ash,1610699901,Alder City,Alders,TMA,0,0,,,,,,0,0,,,,,,0
+22200911,4,1,1,1,7:10 PM,11:20,,,Beech 9' Jump Shot (2 PTS),2 - 2,TIE,5,900201,Beech,1610699902,Birch Bay,Birches,TMB,0,0,,,,,,0,0,,,,,,0
+22200911,5,2,1,1,7:10 PM,10:50,,,MISS Beech 26' 3PT Jump Shot,,,5,900201,Beech,1610699902,Birch Bay,Birches,TMB,0,0,,,,,,0,0,,,,,,0
+22200911,6,18,4,1,7:10 PM,10:48,,,,2 - 4,2,0,0,,,,,,0,0,,,,,,0,0,,,,,,0
+22200911,7,4,0,1,7:10 PM,10:48,Ash REBOUND (Off:0 Def:1),,,,,4,900101,Ash,1610699901,Alder City,Alders,TMA,0,0,,,,,,0,0,,,,,,0
+22200912,2,12,0,1,7:10 PM,12:00,,,,,,0,0,,,,,,0,0,,,,,,0,0,,,,,,0
+22200912,3,1,1,1,7:10 PM,11:40,Ash 12' Jump Shot (2 PTS),,,0 - 2,2,4,900101,Ash,1610699901,Alder City,Alders,TMA,0,0,,,,,,0,0,,,,,,0
+22200912,4,1,1,1,7:10 PM,11:20,,,Beech 9' Jump Shot (2 PTS),2 - 2,TIE,5,900201,Beech,1610699902,Birch Bay,Birches,TMB,0,0,,,,,,0,0,,,,,,0
+22200912,5,1,1,1,7:10 PM,10:50,Aspen 3' Layup (2 PTS),,,3 - 5,2,4,900102,Aspen,1610699901,Alder City,Alders,TMA,0,0,,,,,,0,0,,,,,,0

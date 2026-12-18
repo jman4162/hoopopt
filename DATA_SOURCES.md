@@ -42,8 +42,35 @@ Irregularities in the files:
 - `nbastats` repeats 104 rows in full, event number included (74 of them in 2020-21).
   `read_events` keeps one of each.
 - `nbastats` writes missing text as `""` in 2020-21 and 2021-22 and leaves it bare in later files.
-- The score changes on 16 of the 1,603 first-quarter replay rows (type 18). In some of them the
-  make is listed after the replay, so the score before that make already includes it.
+
+### Recorded scores that do not fit the makes
+
+`read_events` takes the score before an event from the last `SCORE` listed above it. In the first
+quarters of the five seasons, 31 of 171,526 makes are followed by a score that did not rise by
+exactly their points for their own team: 4, 10, 9, 2 and 6 by season. `first_quarter_layout` counts
+them as `score_steps_wrong`. The causes, with the makes each accounts for and scores written
+visitor first:
+
+- A replay row (type 18) already holds the points of a make listed after it (7 makes: 2 shots and 5
+  free throws). In game 0022100715, replay event 132 moves the score from 21-37 to 24-37, and the
+  three that did so, event 130, comes after it.
+- A replay row shows an older score (4). In game 0022101148, replay event 145 goes back from 23-28
+  to 21-26, and the next make, event 142, then adds 2 for one team and 4 for the other.
+- `SCORE` follows the order of `EVENTNUM` while the rows follow the clock (9, in three games). In
+  game 0022100921, event 35 is listed before event 34 and its score already includes event 34.
+- `SCORE` follows neither order (4, in two games). In game 0022000513, free-throw events 117 and
+  118 at 2:33 carry the quarter's last two scores, 27-23 and 28-23.
+- Game 0022201076 has events at the wrong time (7). Event 11, at 11:17, has a score of 9-15 and
+  event 17, 15 seconds later, has 1-2.
+
+Three games start with points that have no event of their own: 0022100016 (event 2, 1-0), 0022100467
+(event 2, 0-1) and 0022200466 (event 2, 0-2). One player's point total in the text exceeds his listed
+makes by the same amount, so the recorded score is right. `STARTSCOREDIFFERENTIAL` leaves these
+points out in all 147 first-quarter possessions of the three games.
+
+Of 328,071 first-quarter shots and free throws, 224 have a score before them that differs from the
+sum of the makes listed above them: 16, 115, 84, 2 and 7 by season. In 156 of these the difference is
+the three games' starting points. The other 68 (16, 13, 30, 2 and 7) have a wrong score.
 
 ## NBA_Shots_04_25 (DomSamangy)
 
