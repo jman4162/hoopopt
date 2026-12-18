@@ -1,9 +1,9 @@
 """Binned make-rate model with neighbor-pooled smoothing, cluster bootstrap and support.
 
 Distances are binned into ``bin_width_ft`` bins from 0 to ``max_ft``, plus one open-ended
-overflow bin. A bin with no attempts has NaN raw rate, smoothed rate and credible bounds,
-and a bootstrap draw with no attempts in a bin gives NaN for that bin. None of these is
-reported as zero.
+overflow bin. A bin with no attempts has NaN raw rate, smoothed rate and credible bounds.
+Each bootstrap draw is smoothed the same way as the point estimate, and a draw with no
+attempts in a bin gives NaN for that bin. None of these is reported as zero.
 """
 
 from __future__ import annotations
@@ -40,6 +40,9 @@ class BinTable:
     def with_bootstrap(self, draws: NDArray[np.float64], level: float = 0.95) -> BinTable:
         """Return a copy with percentile bounds from ``draws`` of shape (n_boot, n_bins).
 
+        ``draws`` should come from :func:`bootstrap_bin_rates` with this table's binning,
+        ``prior_strength`` and ``window_bins``, so the bounds describe the same smoothed
+        estimator as ``smoothed_rate``.
         Each bin's percentiles use only the draws in which that bin has attempts (NaN draws
         are dropped per bin). For a sparse bin, the draws that resample no attempts there are
         left out, so its bounds come from fewer draws and are narrower than an interval over
@@ -90,6 +93,36 @@ def _counts(
     return idx, attempts, makes
 
 
+def _posterior(
+    attempts: NDArray[np.float64],
+    makes: NDArray[np.float64],
+    *,
+    prior_strength: float,
+    window_bins: int,
+) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+    """Window prior mean and beta posterior parameters along the last axis.
+
+    Works on one row of bin counts or a stack of rows (one per bootstrap draw). Returns
+    ``(prior_mean, alpha, beta)``; the prior mean is NaN only where the window is empty,
+    and alpha and beta are NaN wherever the bin itself has no attempts.
+    """
+    n_bins = attempts.shape[-1]
+    pad = np.zeros((*attempts.shape[:-1], 1))
+    csum_a = np.concatenate([pad, np.cumsum(attempts, axis=-1)], axis=-1)
+    csum_m = np.concatenate([pad, np.cumsum(makes, axis=-1)], axis=-1)
+    i = np.arange(n_bins)
+    lo = np.maximum(i - window_bins, 0)
+    hi = np.minimum(i + window_bins + 1, n_bins)
+    win_a = csum_a[..., hi] - csum_a[..., lo]
+    win_m = csum_m[..., hi] - csum_m[..., lo]
+    prior = np.full(attempts.shape, np.nan)
+    np.divide(win_m + 0.5, win_a + 1.0, out=prior, where=win_a > 0)
+    ok = attempts > 0  # implies win_a > 0, so prior is finite wherever ok
+    alpha = np.where(ok, makes + prior_strength * prior, np.nan)
+    beta = np.where(ok, (attempts - makes) + prior_strength * (1.0 - prior), np.nan)
+    return prior, alpha, beta
+
+
 def fit_bins(
     distance_ft: ArrayLike,
     made: ArrayLike,
@@ -119,30 +152,22 @@ def fit_bins(
     upper = lower + bin_width_ft
     upper[-1] = np.inf
 
-    csum_a = np.concatenate([[0], np.cumsum(attempts)])
-    csum_m = np.concatenate([[0], np.cumsum(makes)])
-    i = np.arange(n_bins)
-    lo = np.maximum(i - window_bins, 0)
-    hi = np.minimum(i + window_bins + 1, n_bins)
-    win_a = (csum_a[hi] - csum_a[lo]).astype(np.float64)
-    win_m = (csum_m[hi] - csum_m[lo]).astype(np.float64)
-
     raw = np.full(n_bins, np.nan)
     np.divide(makes, attempts, out=raw, where=attempts > 0)
-    prior = np.full(n_bins, np.nan)
-    np.divide(win_m + 0.5, win_a + 1.0, out=prior, where=win_a > 0)
-
-    smoothed = np.full(n_bins, np.nan)
+    prior, a, b = _posterior(
+        attempts.astype(np.float64),
+        makes.astype(np.float64),
+        prior_strength=prior_strength,
+        window_bins=window_bins,
+    )
+    smoothed = a / (a + b)  # NaN wherever the bin has no attempts
     cred_low = np.full(n_bins, np.nan)
     cred_high = np.full(n_bins, np.nan)
-    ok = attempts > 0  # implies win_a > 0, so prior is finite wherever ok
+    ok = attempts > 0
     if ok.any():
-        a = makes[ok] + prior_strength * prior[ok]
-        b = (attempts[ok] - makes[ok]) + prior_strength * (1.0 - prior[ok])
-        smoothed[ok] = a / (a + b)
         tail = (1.0 - credible_level) / 2.0
-        cred_low[ok] = beta_dist.ppf(tail, a, b)
-        cred_high[ok] = beta_dist.ppf(1.0 - tail, a, b)
+        cred_low[ok] = beta_dist.ppf(tail, a[ok], b[ok])
+        cred_high[ok] = beta_dist.ppf(1.0 - tail, a[ok], b[ok])
 
     return BinTable(
         lower_ft=lower,
@@ -170,11 +195,20 @@ def bootstrap_bin_rates(
     seed: int,
     bin_width_ft: float = 1.0,
     max_ft: float = 50.0,
+    prior_strength: float = 20.0,
+    window_bins: int = 2,
 ) -> NDArray[np.float64]:
-    """Raw per-bin make rates over ``n_boot`` cluster-bootstrap resamples.
+    """Smoothed per-bin make rates over ``n_boot`` cluster-bootstrap resamples.
 
     Whole clusters (games) are resampled with multinomial weights from a seeded generator.
-    Shape is ``(n_boot, n_bins)``; a bin with no resampled attempts is NaN.
+    Each draw's resampled attempts and makes go through the same smoothing as
+    :func:`fit_bins`: the Jeffreys-adjusted pooled prior mean over the window of
+    ``window_bins`` bins on each side, worth ``prior_strength`` pseudo-attempts, and the
+    posterior mean as the draw's rate. Percentile bounds over the draws therefore describe
+    the estimator behind ``BinTable.smoothed_rate``. Pass the binning, ``prior_strength``
+    and ``window_bins`` the table was fit with; ``prior_strength=0`` gives raw rates.
+    Shape is ``(n_boot, n_bins)``; a bin with no resampled attempts in a draw is NaN in that
+    draw, even when its neighbours have attempts.
     """
     idx, attempts_all, _ = _counts(distance_ft, made, bin_width_ft, max_ft)
     n_bins = len(attempts_all)
@@ -187,17 +221,15 @@ def bootstrap_bin_rates(
     if n_clusters == 0:
         return np.full((n_boot, n_bins), np.nan)
 
-    att = np.zeros((n_clusters, n_bins))
-    mk = np.zeros((n_clusters, n_bins))
-    np.add.at(att, (code, idx), 1.0)
-    np.add.at(mk, (code, idx), m.astype(np.float64))
+    flat = code * n_bins + idx
+    size = n_clusters * n_bins
+    att = np.bincount(flat, minlength=size).astype(np.float64).reshape(n_clusters, n_bins)
+    mk = np.bincount(flat, weights=m.astype(np.float64), minlength=size).reshape(n_clusters, n_bins)
 
     rng = np.random.default_rng(seed)
     w = rng.multinomial(n_clusters, np.full(n_clusters, 1.0 / n_clusters), size=n_boot)
-    num = w @ mk
-    den = w @ att
-    out = np.full((n_boot, n_bins), np.nan)
-    np.divide(num, den, out=out, where=den > 0)
+    _, a, b = _posterior(w @ att, w @ mk, prior_strength=prior_strength, window_bins=window_bins)
+    out: NDArray[np.float64] = a / (a + b)
     return out
 
 

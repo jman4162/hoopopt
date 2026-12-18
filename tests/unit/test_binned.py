@@ -153,3 +153,96 @@ def test_all_make_window_has_finite_bounds() -> None:
     assert t.smoothed_rate[50] == pytest.approx(1 - 1 / 9632)
     assert np.isfinite(t.cred_low[50]) and np.isfinite(t.cred_high[50])
     assert 0 < t.cred_low[50] <= t.smoothed_rate[50] <= t.cred_high[50] <= 1
+
+
+def _raw_rate_bootstrap(
+    distance_ft: np.ndarray, made: np.ndarray, cluster: np.ndarray, *, n_boot: int, seed: int
+) -> np.ndarray:
+    """The estimator bootstrap_bin_rates used before it smoothed each draw: raw rates per
+    bin over the same seeded multinomial cluster weights."""
+    idx = np.minimum(np.floor(distance_ft + 1e-9).astype(np.int64), 50)
+    _, code = np.unique(cluster, return_inverse=True)
+    n_clusters = int(code.max()) + 1
+    att = np.zeros((n_clusters, 51))
+    mk = np.zeros((n_clusters, 51))
+    np.add.at(att, (code, idx), 1.0)
+    np.add.at(mk, (code, idx), made.astype(np.float64))
+    rng = np.random.default_rng(seed)
+    w = rng.multinomial(n_clusters, np.full(n_clusters, 1.0 / n_clusters), size=n_boot)
+    num, den = w @ mk, w @ att
+    out = np.full((n_boot, 51), np.nan)
+    np.divide(num, den, out=out, where=den > 0)
+    return out
+
+
+def _sparse_all_miss_bin() -> tuple[np.ndarray, np.ndarray]:
+    """The review's repro: 0 of 6 at 40 ft, with 3 of 15 (20%) in each bin 38, 39, 41, 42."""
+    d, m = [np.full(6, 40.5)], [np.zeros(6, bool)]
+    for ft in (38, 39, 41, 42):
+        d.append(np.full(15, ft + 0.5))
+        m.append(np.arange(15) < 3)
+    return np.concatenate(d), np.concatenate(m)
+
+
+def test_bootstrap_bounds_bracket_the_smoothed_rate_of_an_all_miss_bin() -> None:
+    d, m = _sparse_all_miss_bin()
+    t = fit_bins(d, m)
+    assert t.raw_rate[40] == 0.0 and t.smoothed_rate[40] == pytest.approx(0.144, abs=1e-3)
+    clusters = np.arange(len(d))  # one shot per game
+    old = t.with_bootstrap(_raw_rate_bootstrap(d, m, clusters, n_boot=500, seed=0))
+    assert old.boot_low[40] == old.boot_high[40] == 0.0  # the bug: [0, 0] around 0.144
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        draws = bootstrap_bin_rates(d, m, clusters, n_boot=500, seed=0)
+        tb = t.with_bootstrap(draws)
+    assert tb.boot_low is not None and tb.boot_high is not None
+    assert 0.0 < tb.boot_low[40] <= t.smoothed_rate[40] <= tb.boot_high[40] < 1.0
+    finite = np.isfinite(draws[:, 40])
+    assert finite.any() and (draws[finite, 40] > 0).all()
+
+
+def test_bootstrap_bounds_of_dense_bins_stay_close_to_the_raw_rate_bounds() -> None:
+    s = synthetic_shots(seed=5)
+    t = fit_bins(s.distance_ft, s.made)
+    dense = t.attempts >= 1000
+    assert dense.sum() >= 5
+    new = t.with_bootstrap(bootstrap_bin_rates(s.distance_ft, s.made, s.game, n_boot=400, seed=2))
+    old = t.with_bootstrap(_raw_rate_bootstrap(s.distance_ft, s.made, s.game, n_boot=400, seed=2))
+    assert new.boot_low is not None and old.boot_low is not None
+    assert new.boot_high is not None and old.boot_high is not None
+    np.testing.assert_allclose(new.boot_low[dense], old.boot_low[dense], atol=0.003)
+    np.testing.assert_allclose(new.boot_high[dense], old.boot_high[dense], atol=0.003)
+    # With no prior weight the smoothed draw is the raw rate, draw for draw.
+    no_prior = bootstrap_bin_rates(
+        s.distance_ft, s.made, s.game, n_boot=50, seed=2, prior_strength=0.0
+    )
+    raw = _raw_rate_bootstrap(s.distance_ft, s.made, s.game, n_boot=50, seed=2)
+    np.testing.assert_allclose(no_prior, raw, rtol=1e-12, equal_nan=True)
+
+
+def test_one_cluster_draw_equals_the_fitted_smoothed_rate() -> None:
+    # One cluster: every multinomial draw keeps the whole sample once.
+    s = synthetic_shots(seed=7)
+    for k, w in ((20.0, 2), (5.0, 1)):
+        t = fit_bins(s.distance_ft, s.made, prior_strength=k, window_bins=w)
+        draws = bootstrap_bin_rates(
+            s.distance_ft,
+            s.made,
+            np.zeros(len(s)),
+            n_boot=3,
+            seed=0,
+            prior_strength=k,
+            window_bins=w,
+        )
+        for row in draws:
+            np.testing.assert_allclose(row, t.smoothed_rate, rtol=1e-12, equal_nan=True)
+
+
+def test_bootstrap_is_deterministic_under_a_seed() -> None:
+    d, m = _sparse_all_miss_bin()
+    c = np.arange(len(d)) // 3
+    a = bootstrap_bin_rates(d, m, c, n_boot=200, seed=11)
+    b = bootstrap_bin_rates(d, m, c, n_boot=200, seed=11)
+    other = bootstrap_bin_rates(d, m, c, n_boot=200, seed=12)
+    assert np.array_equal(a, b, equal_nan=True)
+    assert not np.array_equal(a, other, equal_nan=True)
