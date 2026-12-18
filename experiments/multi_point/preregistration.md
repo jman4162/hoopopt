@@ -198,3 +198,22 @@ radius.
 ### Seed
 
 Folds and bootstraps use seed 20261218.
+
+### Recovery check (added 2026-12-18, after Amendment 1 and before any fit to real shots)
+
+On synthetic shots where better shooters take the deep attempts, the adjusted rate at 30 to
+33 ft came out about 0.6 points too high on average over six seeds (0.0 to 0.9). Shrinkage
+pulls each player's intercept toward zero, so part of the skill difference stays in the
+distance curve. The error favors "beyond 33 ft", so it is measured on the real design:
+
+- Keep the fitted shots' locations, players and games. Treat the fitted spline and corner
+  terms as true. Each player's true intercept is the fitted one plus a normal draw with
+  variance 1 / (sum of p(1 - p) over the player's shots + 1 / sd^2), which restores the spread
+  that shrinkage removes.
+- Draw new makes and misses from that model, refit with the same sd, and recompute the median
+  shooter and e_ref. Repeat 200 times with seed 20261218.
+- The bias is the mean of the refit value minus the true value. It is reported for the make
+  rate just beyond the line and for the margin at R1, at alpha = 0.9 and 1.0.
+- It cannot change R1 and is not subtracted from any result. If the margin bias at alpha = 0.9
+  is larger than 1 point in size, the write-up gives it next to the headline margin. Otherwise
+  it goes with the limitations.

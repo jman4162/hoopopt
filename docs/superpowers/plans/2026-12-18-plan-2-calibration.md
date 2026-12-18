@@ -382,6 +382,17 @@ def paired_difference(loss_a, loss_b, cluster, *, n_boot: int, seed: int) -> Int
 class BandCheck: low_ft: float; high_ft: float; attempts: int; observed: int; expected: float; predicted_low: int; predicted_high: int; inside: bool
 def band_reliability(distance_ft, made, p_draws: Iterable[NDArray[np.float64]], *, bands_ft, seed: int) -> list[BandCheck]: ...
     # per draw: Bernoulli make/miss from that draw's rates, summed per band; 95% order-statistic interval
+@dataclass(frozen=True)
+class RecoveryBias:                        # refit minus truth, mean over simulations
+    radii_ft: NDArray[np.float64]          # (R,)
+    alphas: tuple[float, ...]
+    rate: NDArray[np.float64]              # (R,), make rate just beyond the line
+    e_ref: float
+    margin: NDArray[np.float64]            # (A, R), percentage points
+    margin_se: NDArray[np.float64]         # (A, R), Monte Carlo standard error of margin
+def recovery_bias(design: AdjustedDesign, fit: AdjustedFit, *, radii_ft: ArrayLike, alphas: Sequence[float] = (0.9, 1.0),
+                  quantile: float = 0.5, n_sim: int = 200, seed: int) -> RecoveryBias: ...
+    # the "Recovery check" section of the preregistration
 ```
 
 - Bands are half open, `[0, 28)`, `[28, 32)`, `[32, 34)`.
@@ -399,6 +410,11 @@ def test_log_loss_rejects_rates_of_zero_or_one_that_are_wrong():  # ValueError o
 def test_paired_difference_of_equal_losses_is_zero():
 def test_band_reliability_covers_the_truth_and_flags_a_biased_model():
     # p equal to truth -> inside True ; p inflated by 0.10 with n=3000 -> inside False
+def test_recovery_bias_is_reproducible_and_seed_sensitive():
+def test_recovery_bias_is_positive_at_depth_when_better_shooters_go_deep():
+    # synthetic_shots with skill_sd=0.3 and deep_selection on: rate bias at 32 ft > 2 of its standard errors
+def test_recovery_bias_is_small_without_selection():
+    # deep_selection=0: |rate bias| at every radius under 0.005
 ```
 
 - [ ] **Step 2:** Run the tests. Expected: FAIL.
@@ -447,7 +463,7 @@ def accuracy_margin_figure(radii_ft: ArrayLike, modeled: CurveBand, *, required:
 - Modify: `README.md`
 - Test: `tests/integration/test_part2_calibration.py`
 
-**Precondition:** `git merge-base --is-ancestor <amendment commit> origin/main` succeeds. This is the first task that touches real outcomes.
+**Precondition:** `git merge-base --is-ancestor <commit> origin/main` succeeds for both the Amendment 1 commit and the commit that added its "Recovery check" section. This is the first task that touches real outcomes.
 
 **Interfaces:**
 - Consumes: everything above, `read_shots`, `add_strata`, `filter_valid`, `to_shot_arrays`, `verify_file`, `fit_bins`, `support_limit_ft`, `max_supported_line_ft`.
@@ -456,8 +472,8 @@ def accuracy_margin_figure(radii_ft: ArrayLike, modeled: CurveBand, *, required:
 - [ ] **Step 1: Write the failing tests:** a mismatch stops the script; missing raw files stop the script; and one `@pytest.mark.data` test that recomputes the point estimates (no bootstrap) and matches `part2_numbers.json`.
 - [ ] **Step 2:** Implement. The script recomputes every value, compares it with the pinned file and exits on a mismatch. `--update-numbers` writes the file. With `--n-boot` under 1000 it skips the pinned bootstrap values and says so.
 - [ ] **Step 3:** Run it once with 1,000 draws and `--update-numbers`, then again without, to show it reproduces. Record the run time.
-- [ ] **Step 4:** The pinned file holds: shot and player counts; the cross-validation table and chosen sd; beta; both reference intercepts; e_ref; rate, value, required rate and margin at 25, 27, 29, 31 and 33 ft for both shooters; R1 with its interval and share beyond, at every alpha; the what-if table at 36 and 40 ft with required rates; the hold-out results; and one row per sensitivity run.
-- [ ] **Step 5:** Write `results/part2-calibration.md`, under 600 words: what the rule gave, the margin, the hold-out verdict, each sensitivity in one line, and anything that went against the expectation written in Amendment 1. No claim beyond the pinned numbers.
+- [ ] **Step 4:** The pinned file holds: shot and player counts; the cross-validation table and chosen sd; beta; both reference intercepts; e_ref; rate, value, required rate and margin at 25, 27, 29, 31 and 33 ft for both shooters; R1 with its interval and share beyond, at every alpha; the what-if table at 36 and 40 ft with required rates; the hold-out results; the recovery bias of the rate and the margin at R1; and one row per sensitivity run.
+- [ ] **Step 5:** Write `results/part2-calibration.md`, under 600 words: what the rule gave, the margin, the hold-out verdict, the recovery bias (next to the margin if it is over 1 point at alpha = 0.9), each sensitivity in one line, and anything that went against the expectation written in Amendment 1. No claim beyond the pinned numbers.
 - [ ] **Step 6:** Update `README.md`: status, "What works today", "Planned", the limitations line on the player adjustment, and the reproduce commands.
 - [ ] **Step 7:** Run the full gates plus `uv run pytest -m data`, `recon_check.py` and `part1_figures.py`. Expected: pass, with Part 1's numbers unchanged.
 - [ ] **Step 8:** Commit: `Run the part 2 calibration and pin its numbers`.
