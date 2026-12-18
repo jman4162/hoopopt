@@ -30,8 +30,8 @@ the recon tabulation (`experiments/multi_point/recon_check.py`):
   under 28 ft, so no band from 28 ft out changes. No other season disagrees in the 28-31,
   32-35, 36-39 or 40+ ft bands.
 - NBA_2021_Shots.csv.zip and NBA_2022_Shots.csv.zip store LOC_X as feet divided by 10,
-  not mirrored, and LOC_Y as baseline-feet divided by 10 plus 5.25. The other three files
-  store feet with x mirrored. The adapter picks the scale per file by which reading
+  with the same sign as nba_data's LOC_X, and LOC_Y as baseline-feet divided by 10 plus
+  5.25. The other three files store feet with x mirrored. The adapter picks the scale per file by which reading
   reproduces the SHOT_DISTANCE column. SHOT_DISTANCE cannot show the sign of x, so the
   cross-source test against nba_data fixes it.
 - NBA_2021 gives the first five games of 2020-21 (873 rows) the same GAME_ID, 22000000.
