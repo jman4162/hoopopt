@@ -151,6 +151,32 @@ def test_median_inside_is_placed() -> None:
     assert (e.low_ft, e.high_ft, e.share_beyond) == (30.0, math.inf, 0.4)
 
 
+def test_minus_infinity_is_rejected() -> None:
+    with pytest.raises(ValueError, match="-inf"):
+        order_percentile([-math.inf, 30.0, 31.0], 0.5)
+    with pytest.raises(ValueError, match="-inf"):
+        summarize_line([-math.inf, 30.0, 31.0], max_line_ft=33.0)
+
+
+def test_nan_limit_is_rejected() -> None:
+    for draws in ([30.0, 31.0], [math.inf, math.inf]):
+        with pytest.raises(ValueError, match="max_line_ft must not be NaN"):
+            summarize_line(draws, max_line_ft=math.nan)
+
+
+def test_draws_past_the_limit_are_rejected() -> None:
+    draws = [30.0, 31.0, 33.0 + 1e-8, math.inf]
+    with pytest.raises(ValueError, match="beyond max_line_ft"):
+        summarize_line(draws, max_line_ft=33.0)
+    assert summarize_line(draws, max_line_ft=34.0).placed_ft == 31.0
+
+
+def test_draws_at_the_limit_are_accepted() -> None:
+    for farthest in (33.0, 33.0 + 1e-10):  # the second is rounding
+        e = summarize_line([farthest, farthest, math.inf], max_line_ft=33.0)
+        assert (e.placed_ft, e.at_least) == (farthest, False)
+
+
 def test_rate_just_beyond_averages_the_band() -> None:
     def linear(d: NDArray[np.float64]) -> NDArray[np.float64]:
         return 0.9 - 0.02 * d

@@ -15,6 +15,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from hoopopt.shots.adjusted import (
+    _SHARE_TOL,
     AdjustedDesign,
     AdjustedFit,
     reference_intercept,
@@ -25,7 +26,7 @@ BEYOND = math.inf
 BASE_FT = 33.5  # feet; the modeled rate here is where the what-if curves start
 
 _VALUE_TOL = 1e-12  # points; a value this close above the target counts as equal to it
-_SHARE_TOL = 1e-12  # a share of draws this close below q is put down to rounding
+_LIMIT_TOL_FT = 1e-9  # a draw this close above the farthest radius is put down to rounding
 _LOCATION_BIN_FT = 0.25
 
 
@@ -98,13 +99,15 @@ def order_percentile(draws: ArrayLike, q: float) -> float:
     The result is always one of the draws, in their unit, with no interpolation. Infinite draws
     (``BEYOND``) are allowed and rank above every radius. ``q`` is a share from 0 to 1; a share
     within 1e-12 below ``q`` counts as reaching it, so ``q = (1 - 0.95) / 2`` picks the 25th of
-    1,000 draws. Raises ``ValueError`` for NaN draws, no draws, or ``q`` outside [0, 1].
+    1,000 draws. Raises ``ValueError`` for NaN or -inf draws, no draws, or ``q`` outside [0, 1].
     """
     x = np.asarray(draws, dtype=np.float64)
     if x.ndim != 1 or len(x) == 0:
         raise ValueError("draws must be a non-empty 1-D array")
     if np.any(np.isnan(x)):
         raise ValueError("draws must not contain NaN")
+    if np.any(np.isneginf(x)):
+        raise ValueError("draws must not contain -inf")
     if not 0.0 <= q <= 1.0:
         raise ValueError("q must be in [0, 1]")
     rank = max(1, math.ceil((q - _SHARE_TOL) * len(x)))
@@ -118,7 +121,8 @@ class LineEstimate:
     ``low_ft`` and ``high_ft`` bound the percentile interval and ``share_beyond`` is the
     fraction of draws with no line in the range. ``placed_ft`` is where the line goes: the
     median, or the farthest radius searched if the median is infinite. In that case
-    ``at_least`` is True and the line is reported as "at least this far".
+    ``at_least`` is True and the line is reported as "at least this far". A line equal to the
+    first radius searched means "that radius or closer".
     """
 
     median_ft: float
@@ -134,10 +138,16 @@ def summarize_line(draws_ft: ArrayLike, *, max_line_ft: float, level: float = 0.
 
     ``draws_ft`` holds one ``line_radius`` result per draw, in feet or ``BEYOND``.
     ``max_line_ft`` is the farthest radius searched, in feet. ``level`` is the interval's
-    coverage, a fraction. Every draw counts; see ``order_percentile`` for the rule.
+    coverage, a fraction. Every draw counts; see ``order_percentile`` for the rule and the draws
+    it rejects. Also raises ``ValueError`` if ``max_line_ft`` is NaN or a finite draw is more
+    than 1e-9 ft beyond it, which means the draws come from a search with another limit.
     """
     draws = np.asarray(draws_ft, dtype=np.float64)
     median = order_percentile(draws, 0.5)
+    if math.isnan(max_line_ft):
+        raise ValueError("max_line_ft must not be NaN")
+    if np.any(draws[np.isfinite(draws)] > max_line_ft + _LIMIT_TOL_FT):
+        raise ValueError("draws_ft has a line beyond max_line_ft")
     at_least = math.isinf(median)
     return LineEstimate(
         median_ft=median,
