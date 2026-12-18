@@ -72,10 +72,63 @@ def test_sources_agree_for_2024_25(require_raw: Any) -> None:
         assert diff["shooter_id"][0] == "nba:1642285"
 
 
+# Rows that differ between the two mirrors, as (game_id, period, period_seconds_left,
+# shooter_id), per nba_data season file.
+_ONLY_NBA_DATA = {
+    "2021-22": set(),
+    "2022-23": set(),
+    "2023-24": {("nba:0022301118", 1, 596, "nba:1630573")},
+    "2024-25": {("nba:0022401194", 4, 117, "nba:1642285")},
+}
+_ONLY_DOMSAMANGY = {
+    "2021-22": set(),
+    # Two rows nba_data does not have (1.6 ft and 20.9 ft, so no 28+ ft band is affected).
+    "2022-23": {
+        ("nba:0022201222", 1, 49, "nba:1630225"),
+        ("nba:0022201222", 1, 106, "nba:1630224"),
+    },
+    "2023-24": {("nba:0022301118", 1, 596, "nba:1630573")},
+    "2024-25": {("nba:0022401194", 4, 117, "nba:1642285")},
+}
+_DIFF_KEY = ["game_id", "period", "period_seconds_left", "shooter_id"]
+
+
+def _keys(df: pl.DataFrame) -> set[tuple[Any, ...]]:
+    return set(df.select(_DIFF_KEY).iter_rows())
+
+
+@pytest.mark.data
+def test_sources_agree_for_every_overlapping_season(require_raw: Any) -> None:
+    # SHOT_DISTANCE cannot detect the sign of x, so this test is what pins the x convention
+    # of the feet/10 files (NBA_2021, NBA_2022): a mirrored x leaves ~95% of rows unmatched.
+    for i in range(5):
+        sd, dm = require_raw(
+            f"shufinskiy/shotdetail_{2020 + i}.tar.xz", f"domsamangy/NBA_{2021 + i}_Shots.csv.zip"
+        )
+        a, b = _canon(read_nba_shotdetail(sd)), _canon(read_domsamangy(dm))
+        only_a = a.join(b, on=a.columns, how="anti")
+        only_b = b.join(a, on=a.columns, how="anti")
+        if i == 0:
+            # NBA_2021 labels the first five games of the season (873 rows) with GAME_ID
+            # 22000000. Ignoring game_id, every row agrees in coordinates and keys.
+            assert (only_a.height, only_b.height) == (873, 873)
+            assert set(only_b["game_id"]) == {"nba:0022000000"}
+            assert only_a["game_id"].n_unique() == 5
+            rest = [c for c in a.columns if c != "game_id"]
+            assert a.join(b, on=rest, how="anti").height == 0
+            assert b.join(a, on=rest, how="anti").height == 0
+            continue
+        season = f"{2020 + i}-{(21 + i) % 100:02d}"
+        assert _keys(only_a) == _ONLY_NBA_DATA[season], season
+        assert _keys(only_b) == _ONLY_DOMSAMANGY[season], season
+        assert only_a.height == len(_ONLY_NBA_DATA[season]), season
+        assert only_b.height == len(_ONLY_DOMSAMANGY[season]), season
+
+
 def _scaled_copy(tmp_path: Path) -> Path:
     """Rewrite the fixture the way NBA_2021/NBA_2022 store it: LOC_X/LOC_Y shrunk 10x."""
     df = pl.read_csv(Path("tests/fixtures/domsamangy_small.csv"), infer_schema_length=0)
-    x = df["LOC_X"].cast(pl.Float64) / 10
+    x = -df["LOC_X"].cast(pl.Float64) / 10  # these files are not mirrored
     y = df["LOC_Y"].cast(pl.Float64) / 10 + 5.25
     out = tmp_path / "NBA_2021_Shots.csv"
     df.with_columns(x.alias("LOC_X"), y.alias("LOC_Y")).write_csv(out)
@@ -86,7 +139,7 @@ def test_domsamangy_detects_ten_times_smaller_coordinates(tmp_path: Path) -> Non
     normal = read_domsamangy(Path("tests/fixtures/domsamangy_small.csv"))
     scaled = read_domsamangy(_scaled_copy(tmp_path))
     assert _canon(scaled).equals(_canon(normal))
-    assert set(scaled["source_units"]) == {"ft_baseline_origin_mirrored_x_div10"}
+    assert set(scaled["source_units"]) == {"ft_baseline_origin_div10"}
 
 
 @pytest.mark.data

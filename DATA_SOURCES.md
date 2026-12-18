@@ -29,10 +29,25 @@ the recon tabulation (`experiments/multi_point/recon_check.py`):
   27.0 ft as a 3PT. NBA_Shots_04_25 has it at about 22.9 ft as a 2PT. Both distances are
   under 28 ft, so no band from 28 ft out changes. No other season disagrees in the 28-31,
   32-35, 36-39 or 40+ ft bands.
-- NBA_2021_Shots.csv.zip and NBA_2022_Shots.csv.zip store LOC_X as feet divided by 10 and
-  LOC_Y as baseline-feet divided by 10 plus 5.25. The other three files store feet. The
-  adapter picks the scale per file by which reading reproduces the SHOT_DISTANCE column;
-  after that every row in all five files matches SHOT_DISTANCE exactly.
+- NBA_2021_Shots.csv.zip and NBA_2022_Shots.csv.zip store LOC_X as feet divided by 10,
+  not mirrored, and LOC_Y as baseline-feet divided by 10 plus 5.25. The other three files
+  store feet with x mirrored. The adapter picks the scale per file by which reading
+  reproduces the SHOT_DISTANCE column. SHOT_DISTANCE cannot show the sign of x, so the
+  cross-source test against nba_data fixes it.
+- NBA_2021 gives the first five games of 2020-21 (873 rows) the same GAME_ID, 22000000.
+  Their coordinates, times and shooters match nba_data once game_id is ignored. Clustering
+  by game_id would put them in one cluster.
+- 2022-23: NBA_Shots_04_25 has 217,220 rows and nba_data has 217,218. The two extra rows
+  are in game 0022201222, Q1, at 49 s (player 1630225, 1.6 ft, Running Dunk Shot, miss) and
+  106 s (player 1630224, 20.9 ft, Jump Shot, miss). nba_data has no row with those keys, and
+  the two rows are not duplicates of each other. Both are under 28 ft, so no 28+ ft band
+  changes.
+- 2023-24: game 0022301118, Q1, 596 s, player 1630573. nba_data has the shot at (21.9, 5.0), 22.5
+  ft out, and NBA_Shots_04_25 at (22.3, 0.2), 22.3 ft out. Both are under 28 ft.
+
+Every other row in 2020-21 to 2024-25 agrees on game, period, time, shooter, outcome,
+points and coordinates rounded to 0.1 ft. `test_sources_agree_for_every_overlapping_season`
+pins this list and fails on any new difference.
 
 ## Checksums
 

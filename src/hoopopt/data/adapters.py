@@ -173,7 +173,7 @@ def read_domsamangy(path: str | Path) -> pl.DataFrame:
 
     LOC_X/LOC_Y are feet with x mirrored and y measured from the baseline, so
     ``x_ft = -LOC_X`` and ``y_ft = LOC_Y - 5.25``. Two files (NBA_2021, NBA_2022) store
-    the coordinates ten times smaller (``x_ft = -10 * LOC_X``,
+    the coordinates ten times smaller and not mirrored (``x_ft = 10 * LOC_X``,
     ``y_ft = 10 * (LOC_Y - 5.25) - 5.25``); the scale is chosen per file by which reading
     reproduces the SHOT_DISTANCE column. ``event_id`` is null because
     the source has no GAME_EVENT_ID.
@@ -186,10 +186,12 @@ def read_domsamangy(path: str | Path) -> pl.DataFrame:
     x, y = (-src_x).to_numpy(), (src_y - 5.25).to_numpy()
     units = "ft_baseline_origin_mirrored_x"
     if _div10_matches_distance_better(df, src_x, src_y):
-        # NBA_2021 and NBA_2022 store LOC_X as feet/10 and LOC_Y as baseline-feet/10 + 5.25.
-        x = np.round(-src_x.to_numpy() * 10, 1)
+        # NBA_2021 and NBA_2022 store LOC_X as feet/10 (not mirrored) and LOC_Y as
+        # baseline-feet/10 + 5.25. SHOT_DISTANCE cannot detect the x sign; the cross-source
+        # test against nba_data (test_sources_agree_for_every_overlapping_season) pins it.
+        x = np.round(src_x.to_numpy() * 10, 1)
         y = np.round((src_y.to_numpy() - 5.25) * 10 - 5.25, 1)
-        units = "ft_baseline_origin_mirrored_x_div10"
+        units = "ft_baseline_origin_div10"
     return _assemble(
         p,
         source="NBA_Shots_04_25",
