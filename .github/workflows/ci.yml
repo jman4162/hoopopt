@@ -52,6 +52,8 @@ jobs:
               "hoopopt.shots.adjusted",
               "hoopopt.shots.binned",
               "hoopopt.shots.calibration",
+              "hoopopt.shots.evaluation",
+              "hoopopt.shots.scenarios",
               "hoopopt.shots.selection",
               "hoopopt.data.synthetic",
           ]
