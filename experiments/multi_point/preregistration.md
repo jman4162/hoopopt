@@ -377,3 +377,23 @@ at r3.
   six points give 12, 18 and 12%); the exact solver within 0.5 points of 100,000 simulated games
   from the main result's state, under A and B; and no change when no line is added.
 - Seed 20261218.
+
+### Settled after the layout check (added 2026-12-18)
+
+Still before any late-game make, point or winner was tabulated. The check used first-quarter rows
+of all five seasons and counts of rows, games and possessions. No line above changes.
+
+- **Five possession keys hold two records.** All five have the same start and end second: two in
+  2021-22, one in 2022-23 and two in 2023-24, one of them late. Each stays one possession, as
+  defined above, and the first record listed is used. A longer possession with two records would
+  stop the run.
+- **Two 2023-24 games have no possessions in the source:** 0022301177 and 0022301195. Their shots,
+  free throws and rebounds still count in the pooled rates. They add nothing to h, k, the tuning or
+  the training season's check.
+- **The possession file is not in time order.** Where a foul fits two possessions that touch the
+  same second, it belongs to the one that came first in the game.
+- **Replay rows can show a score early.** In the first quarters, 4 made shots were listed after a
+  replay row that already held their points. The rule for the score before an event stays as
+  written, and the write-up gives the number of late makes affected.
+- The builder's readings of smaller points, such as the event codes, are in
+  `docs/superpowers/plans/2026-12-18-plan-3-late-game-solver.md`.

@@ -40,7 +40,7 @@ These settle what the text leaves to the builder. None changes a rule.
 6. **A miss's rebound** is the next type 4 row in the same game and period, if it comes before the next row of type 1, 2 or 3 and its clock is above 0 s.
 7. **Margins** are from the side of the team taking the action (the fouled team for `s2`). "Within 8" and "trailing by 3 or more" use the score before the event.
 8. **h** is the turnovers of close late possessions, leaving out shot-clock violations, over the total of start minus end seconds, both from `pbpstats`.
-9. **k:** for each close possession that starts with the offense ahead, the first intentional foul by the defense with start ≥ clock ≥ end. When two possessions fit, the earlier in file order. The wait is start minus the foul's clock.
+9. **k:** for each close possession that starts with the offense ahead, the first intentional foul by the defense with start ≥ clock ≥ end. When two possessions fit, the one that came first in the game (higher start, then higher end); the file is not in time order. The wait is start minus the foul's clock.
 10. **Resampling weights** are whole counts per game. `k` is the median of the waits repeated by their counts, then rounded with halves up.
 11. **"More than k seconds left"** holds for both foul rules, "trailing" and "any".
 12. **A shot's rate group** at second t: end (t ≤ 3, or the last second of the shot clock), else p3_must (a three or deeper, trailing by 3 or more, t ≤ 24), else regular.
@@ -113,9 +113,9 @@ def test_new_pins_do_not_enter_the_calibration_filter(): ...    # source == "nba
 ```
 
 - [ ] **Step 3:** Run `uv run pytest tests/unit/test_possessions.py -q`. Expected: FAIL, no module.
-- [ ] **Step 4:** Add the ten pins, add both sources to `SUBDIR` in `fetch_data.py`, and write `possessions.py`. Reuse `adapters._read_csv_bytes`. Duplicate keys (game, period, defense, start, end) with different contents raise `ValueError`.
+- [ ] **Step 4:** Add the ten pins, add both sources to `SUBDIR` in `fetch_data.py`, and write `possessions.py`. Reuse `adapters._read_csv_bytes`. A key (game, period, defense, start, end) whose rows differ is one possession with its first record if start = end, with the number of records in a `records` column; a longer one raises `ValueError`.
 - [ ] **Step 5:** `first_quarter_layout` filters both tables to period 1 before anything else and returns: `possessions`, `games`, `teams_unknown`, `clock_backward` (events whose clock rises in file order), `chain_breaks` (possessions whose start differs from the previous end), `margin_agreement` (share of start margins equal to a running score at that second), `scores_unread`.
-- [ ] **Step 6:** Write the `data`-marked test over all five seasons, on that function only: `teams_unknown == 0`, `clock_backward == 0`, `margin_agreement >= 0.99`, `games` equal to 1,080 for 2020-21 and 1,230 for the rest. If a season fails, stop and report; do not loosen the test.
+- [ ] **Step 6:** Write the `data`-marked test over all five seasons, on that function only: `teams_unknown == 0`, `clock_backward == 0`, `margin_agreement >= 0.99`, `games` equal to 1,080 for 2020-21, 1,228 for 2023-24 (0022301177 and 0022301195 have no possessions in the source) and 1,230 for the rest. If a season fails, stop and report; do not loosen the test.
 - [ ] **Step 7:** Run `uv run python experiments/multi_point/fetch_data.py`, then all checks: `uv run pytest -q`, `uv run ruff check`, `uv run ruff format --check`, `uv run mypy src`, `uv lock --check`.
 - [ ] **Step 8:** Describe the new files in `DATA_SOURCES.md` (what they hold, the pin commit, 115 MB for five seasons, the two layout facts above). Commit: `Read possessions and play-by-play events from pinned files`.
 
@@ -161,7 +161,7 @@ def log_odds_move(modeled: ArrayLike, made: ArrayLike, weight: ArrayLike | None 
 def moved_rate(rate: float, move: float) -> float
 ```
 
-- Produces, in `data/late_game.py`: `late_sample(possessions, events, shots) -> LateSample` for training seasons, and `close_possessions(possessions, events) -> ClosePossessions`, which `late_sample` also uses. The test season goes through `close_possessions` only, so none of its shots is ever collected. `game` codes index the sorted game IDs of the possessions passed in.
+- Produces, in `data/late_game.py`: `late_sample(possessions, events, shots) -> LateSample` for training seasons, and `close_possessions(possessions, events) -> ClosePossessions`, which `late_sample` also uses. The test season goes through `close_possessions` only, so none of its shots is ever collected. `game` codes index the sorted game IDs of the events passed in, so the two games without possessions keep their shots, free throws and rebounds.
 
 - [ ] **Step 1:** Write the failing tests. Build small tables in the test file with a helper, each with a hand-counted answer:
 
@@ -185,7 +185,7 @@ def test_winner_is_the_offenses_result(): ...
 ```
 
 - [ ] **Step 2:** Run them. Expected: FAIL, no module.
-- [ ] **Step 3:** Implement, following Readings 1 to 11. Solve the move with `scipy.optimize.brentq` on log-odds in [-10, 10]. Every filter uses the score before the event. `dropped` counts unmatched shots, misses with no rebound and rebounds at 0 s.
+- [ ] **Step 3:** Implement, following Readings 1 to 11. Solve the move with `scipy.optimize.brentq` on log-odds in [-10, 10]. Every filter uses the score before the event. `dropped` counts unmatched shots, misses with no rebound, rebounds at 0 s, possession keys with two records, games without possessions, and makes whose score did not change.
 - [ ] **Step 4:** Run the tests, then all checks, then the same on Python 3.11. Expected: pass.
 - [ ] **Step 5:** Commit: `Measure late-game rates from possessions and events`.
 
