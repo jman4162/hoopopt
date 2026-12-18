@@ -401,7 +401,7 @@ def test_folds_keep_games_whole_and_are_reproducible() -> None:
     assert per_fold.tolist() == [3, 3, 3, 2]  # 11 games dealt round-robin
     np.testing.assert_array_equal(folds, game_folds(game, n_folds=4, seed=7))
     assert not np.array_equal(folds, game_folds(game, n_folds=4, seed=8))
-    # The deal depends on the game labels, not on the row order.
+    # Reordering the rows does not change a game's fold.
     order = np.random.default_rng(0).permutation(len(game))
     np.testing.assert_array_equal(game_folds(game[order], n_folds=4, seed=7), folds[order])
     # String labels fold the same way as the sorted integers they stand for.
@@ -430,12 +430,25 @@ def test_cv_picks_small_sd_without_skill_and_larger_sd_with_it() -> None:
     assert all(0.3 < v < 0.8 for v in skilled.log_loss)
 
 
+def _slope_data(slope_sd: float, seed: int) -> Any:
+    """Shots as in ``_cv_data``, with outcomes redrawn under a per-player distance slope."""
+    d, c, _, p, g = _cv_data(0.0, seed=seed)
+    rng = np.random.default_rng(seed + 100)
+    slope = rng.normal(0.0, slope_sd, 150)
+    eta = 1.4 - 0.08 * d + slope[p] * (d - SLOPE_CENTER_FT)
+    return d, c, rng.random(len(d)) < 1.0 / (1.0 + np.exp(-eta)), p, g
+
+
 def test_cv_slope_choice_follows_the_true_slope_spread() -> None:
-    # Every player has a distance slope in the data when slope_sd > 0.
-    flat = choose_sd_slope(*_cv_data(0.0, seed=4), n_players=150, sd=0.05, seed=1)
-    assert isinstance(flat, CvResult) and flat.grid == SD_SLOPE_GRID and len(flat.log_loss) == 5
-    assert flat.best in SD_SLOPE_GRID
-    assert flat.log_loss[0] <= flat.log_loss[-1] + 1e-3  # no slopes in the data: 0 is not worse
+    for seed in (4, 5):
+        flat = choose_sd_slope(*_slope_data(0.0, seed), n_players=150, sd=0.05, seed=1)
+        assert isinstance(flat, CvResult) and flat.grid == SD_SLOPE_GRID
+        assert len(flat.log_loss) == 5
+        assert flat.best <= 0.02
+        assert flat.log_loss[0] < flat.log_loss[-1]
+        sloped = choose_sd_slope(*_slope_data(0.1, seed), n_players=150, sd=0.05, seed=1)
+        assert sloped.best == 0.05
+        assert sloped.log_loss[-1] < sloped.log_loss[0]
 
 
 def test_cv_slope_grid_zero_means_no_slopes(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -493,6 +506,14 @@ def test_cv_handles_a_player_seen_in_one_fold_only() -> None:
         warnings.simplefilter("error")
         result = choose_sd(d, c, m, p, g, n_players=150, n_folds=5, seed=2)
     assert np.isfinite(result.log_loss).all()
+    # In the fold that holds player 149 out, the player is predicted from the population curve.
+    held = folds == folds[p == 149][0]
+    fit = AdjustedDesign(d, c, p, n_players=150).fit(m, sd=0.2, weight=(~held).astype(np.float64))
+    assert fit.player_intercept[149] == 0.0
+    rows = p == 149
+    np.testing.assert_array_equal(
+        fit.predict(d[rows], c[rows], p[rows]), fit.make_rate(d[rows], corner=c[rows])
+    )
     # A player code with no shots at all is fine too.
     with warnings.catch_warnings():
         warnings.simplefilter("error")

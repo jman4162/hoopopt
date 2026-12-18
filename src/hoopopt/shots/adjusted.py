@@ -343,7 +343,7 @@ def game_folds(game: ArrayLike, *, n_folds: int, seed: int) -> NDArray[np.int64]
 
     ``game`` holds one label per shot (integers or strings). The distinct games are sorted,
     permuted by ``numpy.random.default_rng(seed)`` and dealt round-robin, so fold sizes differ
-    by at most one game. The result depends on the labels, not on the order of the rows.
+    by at most one game. Reordering the rows does not change a game's fold.
     """
     labels = np.asarray(game)
     if labels.ndim != 1:
@@ -404,7 +404,7 @@ def _cross_validate(
     grid: Sequence[float],
     n_folds: int,
     seed: int,
-    score: Callable[[float], tuple[float, float]],
+    sds_for: Callable[[float], tuple[float, float]],
     what: str,
 ) -> CvResult:
     values = tuple(float(v) for v in grid)
@@ -422,7 +422,7 @@ def _cross_validate(
     folds = game_folds(labels, n_folds=n_folds, seed=seed)
     losses = []
     for v in values:
-        sd, sd_slope = score(v)
+        sd, sd_slope = sds_for(v)
         losses.append(_pooled_log_loss(design, y.astype(bool), folds, sd=sd, sd_slope=sd_slope))
     best = min(zip(losses, values, strict=True))[1]
     return CvResult(best=best, grid=values, log_loss=tuple(losses))
@@ -453,9 +453,19 @@ def choose_sd(
     if any(not v > 0 for v in grid):
         raise ValueError("grid values (sd) must be positive")
     return _cross_validate(
-        distance_ft, corner, made, player, game, n_players=n_players, knots_ft=knots_ft,
-        grid=grid, n_folds=n_folds, seed=seed, score=lambda v: (v, 0.0), what="sd",
-    )  # fmt: skip
+        distance_ft,
+        corner,
+        made,
+        player,
+        game,
+        n_players=n_players,
+        knots_ft=knots_ft,
+        grid=grid,
+        n_folds=n_folds,
+        seed=seed,
+        sds_for=lambda v: (v, 0.0),
+        what="sd",
+    )
 
 
 def choose_sd_slope(
@@ -481,9 +491,19 @@ def choose_sd_slope(
     if any(not v >= 0 for v in grid):
         raise ValueError("grid values (sd_slope) must be non-negative")
     return _cross_validate(
-        distance_ft, corner, made, player, game, n_players=n_players, knots_ft=knots_ft,
-        grid=grid, n_folds=n_folds, seed=seed, score=lambda v: (sd, v), what="sd_slope",
-    )  # fmt: skip
+        distance_ft,
+        corner,
+        made,
+        player,
+        game,
+        n_players=n_players,
+        knots_ft=knots_ft,
+        grid=grid,
+        n_folds=n_folds,
+        seed=seed,
+        sds_for=lambda v: (sd, v),
+        what="sd_slope",
+    )
 
 
 def weighted_quantile(values: ArrayLike, weights: ArrayLike, q: float) -> float:
@@ -508,7 +528,8 @@ def weighted_quantile(values: ArrayLike, weights: ArrayLike, q: float) -> float:
     keep = w > 0
     v, w = v[keep], w[keep]
     order = np.argsort(v, kind="stable")
-    share = np.cumsum(w[order]) / w.sum()
+    cumulative = np.cumsum(w[order])
+    share = cumulative / cumulative[-1]
     return float(v[order][np.argmax(share >= q - _SHARE_TOL)])
 
 
