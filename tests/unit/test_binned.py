@@ -1,0 +1,98 @@
+import warnings
+
+import numpy as np
+import pytest
+
+from hoopopt.data.synthetic import synthetic_shots, true_make_probability
+from hoopopt.shots.binned import (
+    bootstrap_bin_rates,
+    fit_bins,
+    max_supported_line_ft,
+    support_limit_ft,
+)
+
+
+def test_recovery_on_synthetic() -> None:
+    s = synthetic_shots(n_games=800, seed=3)
+    t = fit_bins(s.distance_ft, s.made, min_support=500)
+    mids = (t.lower_ft + np.minimum(t.upper_ft, t.lower_ft + 1)) / 2
+    cover = (t.cred_low <= true_make_probability(mids)) & (
+        true_make_probability(mids) <= t.cred_high
+    )
+    assert cover[t.supported].mean() >= 0.85
+
+
+def test_bin_edges_and_overflow_and_float_noise() -> None:
+    t = fit_bins(np.array([31.999999999999996, 60.0, 49.9]), np.array([True, False, True]))
+    assert len(t.lower_ft) == 51 and np.isinf(t.upper_ft[-1])
+    assert t.attempts[32] == 1 and t.attempts[50] == 1 and t.attempts[49] == 1
+
+
+def test_empty_region_is_nan_without_warnings() -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        t = fit_bins(np.array([0.5, 0.5, 10.5]), np.array([True, False, True]), window_bins=2)
+    assert np.isnan(t.raw_rate[5]) and np.isnan(t.smoothed_rate[5]) and not t.supported[5]
+    assert t.raw_rate[0] == 0.5
+
+
+def test_smoothing_sits_between_raw_and_prior() -> None:
+    s = synthetic_shots(seed=4)
+    t = fit_bins(s.distance_ft, s.made)
+    ok = t.attempts > 0
+    lo = np.minimum(t.raw_rate, t.prior_mean)[ok] - 1e-12
+    hi = np.maximum(t.raw_rate, t.prior_mean)[ok] + 1e-12
+    assert np.all((lo <= t.smoothed_rate[ok]) & (t.smoothed_rate[ok] <= hi))
+    assert np.all(
+        (t.cred_low[ok] <= t.smoothed_rate[ok]) & (t.smoothed_rate[ok] <= t.cred_high[ok])
+    )
+
+
+def test_nan_distance_rejected() -> None:
+    with pytest.raises(ValueError):
+        fit_bins(np.array([np.nan]), np.array([True]))
+
+
+def test_support_limit_requires_contiguity() -> None:
+    d = np.concatenate(
+        [np.full(300, 30.5), np.full(250, 31.5), np.full(199, 32.5), np.full(500, 33.5)]
+    )
+    t = fit_bins(d, np.zeros(d.size, bool), min_support=200)
+    assert support_limit_ft(t, start_ft=30.0) == 32.0
+    assert max_supported_line_ft(t, start_ft=30.0) == 31.0
+
+
+def test_support_limit_none_when_first_bin_unsupported() -> None:
+    t = fit_bins(np.full(5, 30.5), np.zeros(5, bool), min_support=200)
+    assert support_limit_ft(t, start_ft=30.0) is None
+    assert max_supported_line_ft(t, start_ft=30.0) is None
+
+
+def test_bootstrap_reproducible_and_nan_safe() -> None:
+    s = synthetic_shots(seed=5)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        a = bootstrap_bin_rates(s.distance_ft, s.made, s.game, n_boot=50, seed=9)
+    b = bootstrap_bin_rates(s.distance_ft, s.made, s.game, n_boot=50, seed=9)
+    assert a.shape == (50, 51) and np.array_equal(a, b, equal_nan=True)
+    assert np.isnan(a[:, (fit_bins(s.distance_ft, s.made).attempts == 0)]).all()
+
+
+def test_with_bootstrap_fills_bounds_without_warnings() -> None:
+    s = synthetic_shots(seed=5)
+    t = fit_bins(s.distance_ft, s.made)
+    draws = bootstrap_bin_rates(s.distance_ft, s.made, s.game, n_boot=50, seed=9)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        tb = t.with_bootstrap(draws)
+    assert t.boot_low is None and tb.boot_low is not None and tb.boot_high is not None
+    ok = t.attempts > 0
+    assert np.all(tb.boot_low[ok] <= tb.boot_high[ok])
+    assert np.isnan(tb.boot_low[~ok]).all()
+
+
+def test_cluster_bootstrap_wider_than_iid_when_games_correlate() -> None:
+    s = synthetic_shots(n_games=200, seed=6, game_sd=1.5)
+    by_game = bootstrap_bin_rates(s.distance_ft, s.made, s.game, n_boot=200, seed=1)[:, 2]
+    iid = bootstrap_bin_rates(s.distance_ft, s.made, np.arange(len(s)), n_boot=200, seed=1)[:, 2]
+    assert np.nanstd(by_game) > 1.2 * np.nanstd(iid)
