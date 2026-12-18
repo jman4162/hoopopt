@@ -25,6 +25,7 @@ class ShotArrays:
     x_ft: NDArray[np.float64]
     y_ft: NDArray[np.float64]
     made: NDArray[np.bool_]
+    is_three: NDArray[np.bool_]
     game: NDArray[np.int64]
     game_id: NDArray[np.str_]
     shooter: NDArray[np.int64]

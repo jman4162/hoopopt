@@ -3,6 +3,7 @@ import numpy as np
 from hoopopt import NBA_COURT
 from hoopopt.data.synthetic import synthetic_shots, true_make_probability
 from hoopopt.geometry import in_bounds
+from hoopopt.rulesets.nba import nba_2025_26
 
 
 def test_deterministic_and_in_bounds() -> None:
@@ -45,3 +46,8 @@ def test_field_shapes_and_labels() -> None:
 def test_true_make_probability_is_logistic() -> None:
     p = true_make_probability([0.0, 17.5])
     assert np.allclose(p, 1 / (1 + np.exp(-np.array([1.4, 0.0]))))
+
+
+def test_synthetic_is_three_matches_the_control_rules() -> None:
+    s = synthetic_shots(n_games=20, seed=3)
+    np.testing.assert_array_equal(s.is_three, nba_2025_26().points_for(s.x_ft, s.y_ft) == 3)

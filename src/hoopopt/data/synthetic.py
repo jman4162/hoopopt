@@ -6,6 +6,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from hoopopt.geometry import NBA_COURT, in_bounds
+from hoopopt.rulesets.nba import nba_2025_26
 from hoopopt.types import ShotArrays
 
 _RIM_TO_BASELINE_FT = -NBA_COURT.baseline_y_ft
@@ -104,6 +105,7 @@ def synthetic_shots(
         x_ft=x,
         y_ft=y,
         made=made,
+        is_three=nba_2025_26().points_for(x, y) == 3,
         game=game,
         game_id=game_ids[game],
         shooter=shooter.astype(np.int64),

@@ -67,6 +67,7 @@ def test_shot_arrays_select_and_length_check() -> None:
             x_ft=arr.x_ft,
             y_ft=arr.y_ft[:2],
             made=arr.made,
+            is_three=arr.is_three,
             game=arr.game,
             game_id=arr.game_id,
             shooter=arr.shooter,
@@ -127,3 +128,19 @@ def test_null_outcome_excluded_and_counted() -> None:
     both = df.with_columns(pl.Series("x_ft", [0.0, float("nan"), 0.0]))
     _, r2 = filter_valid(both, NBA_COURT)
     assert r2["missing_coordinates"] == 1 and r2["missing_outcome"] == 0
+
+
+def test_is_three_comes_from_official_points() -> None:
+    df = read_nba_shotdetail(FIXTURE).with_columns(
+        pl.Series("official_points", [3, 2, 3], dtype=pl.Int8)
+    )
+    shots = to_shot_arrays(add_strata(df))
+    assert shots.is_three.tolist() == [True, False, True]
+
+
+def test_null_official_points_is_an_error() -> None:
+    df = read_nba_shotdetail(FIXTURE).with_columns(
+        pl.Series("official_points", [3, None, 3], dtype=pl.Int8)
+    )
+    with pytest.raises(ValueError, match="official_points"):
+        to_shot_arrays(add_strata(df))

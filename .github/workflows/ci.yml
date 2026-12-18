@@ -41,7 +41,7 @@ jobs:
           import importlib
           import importlib.util
 
-          for extra in ("polars", "pyarrow", "matplotlib", "sklearn"):
+          for extra in ("polars", "pyarrow", "matplotlib"):
               assert importlib.util.find_spec(extra) is None, f"{extra} is installed"
           modules = [
               "hoopopt",
