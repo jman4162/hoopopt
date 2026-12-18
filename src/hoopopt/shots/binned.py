@@ -227,7 +227,9 @@ def bootstrap_bin_rates(
     mk = np.bincount(flat, weights=m.astype(np.float64), minlength=size).reshape(n_clusters, n_bins)
 
     rng = np.random.default_rng(seed)
-    w = rng.multinomial(n_clusters, np.full(n_clusters, 1.0 / n_clusters), size=n_boot)
+    w = rng.multinomial(n_clusters, np.full(n_clusters, 1.0 / n_clusters), size=n_boot).astype(
+        np.float64
+    )
     _, a, b = _posterior(w @ att, w @ mk, prior_strength=prior_strength, window_bins=window_bins)
     out: NDArray[np.float64] = a / (a + b)
     return out
