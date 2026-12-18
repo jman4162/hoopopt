@@ -42,8 +42,8 @@ def validate_schema(df: pl.DataFrame) -> None:
         missing = [c for c in expected if c not in df.columns]
         extra = [c for c in df.columns if c not in CANONICAL_SCHEMA]
         raise SchemaError(
-            f"columns differ from canonical schema: missing={missing}, extra={extra}, "
-            f"order_ok={[c for c in df.columns if c in CANONICAL_SCHEMA] == [c for c in expected if c in df.columns]}"
+            f"columns differ from canonical schema: missing={missing}, extra={extra}; "
+            f"got {df.columns}"
         )
     bad = {
         c: (str(df.schema[c]), str(CANONICAL_SCHEMA[c]))

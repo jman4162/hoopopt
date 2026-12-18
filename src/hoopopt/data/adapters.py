@@ -60,7 +60,7 @@ def read_nba_shotdetail(path: str | Path) -> pl.DataFrame:
     n = df.height
     out = pl.DataFrame(
         {
-            "league": pl.Series([ "nba"] * n, dtype=pl.Utf8),
+            "league": pl.Series(["nba"] * n, dtype=pl.Utf8),
             "season": season,
             "game_id": "nba:" + df["_gid"],
             "event_id": df["GAME_EVENT_ID"].cast(pl.Int64),
