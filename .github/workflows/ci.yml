@@ -49,6 +49,7 @@ jobs:
               "hoopopt.rules",
               "hoopopt.rulesets.nba",
               "hoopopt.types",
+              "hoopopt.shots.adjusted",
               "hoopopt.shots.binned",
               "hoopopt.shots.selection",
               "hoopopt.data.synthetic",

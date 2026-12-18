@@ -1,0 +1,329 @@
+"""Player-adjusted make-rate model for three-point attempts.
+
+``logit P(make) = intercept + s(distance) + corner + player``, where ``s`` is a natural cubic
+spline in shot distance and ``player`` is one intercept per player, shrunk toward zero by a
+normal penalty. A distance slope per player can be added, shrunk the same way. Distances are
+in feet from the rim center, coefficients are in log-odds and rates are probabilities.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+import numpy as np
+from numpy.typing import ArrayLike, NDArray
+from scipy.special import expit
+
+ARC_FT = 23.75
+CORNER_BREAK_Y_FT = math.sqrt(23.75**2 - 22.0**2)
+DEFAULT_KNOTS_FT = (23.75, 25.5, 27.5, 30.0, 34.0)
+SLOPE_CENTER_FT = 27.0
+
+_RANK_TOL = 1e-10  # smallest eigenvalue, relative to the largest, that counts as determined
+_ROUNDING = 1e-12  # relative rise of the objective that is put down to rounding
+_MIN_STEP = 2.0**-40
+
+
+def _checked_knots(knots: Sequence[float]) -> NDArray[np.float64]:
+    k = np.asarray(knots, dtype=np.float64)
+    if k.ndim != 1 or len(k) < 2 or not np.all(np.isfinite(k)) or np.any(np.diff(k) <= 0):
+        raise ValueError("knots must be at least two finite, strictly increasing values")
+    return k
+
+
+def natural_spline_basis(x: ArrayLike, knots: Sequence[float]) -> NDArray[np.float64]:
+    """Natural cubic spline basis at ``x``, both in feet.
+
+    Returns shape ``(*x.shape, len(knots) - 1)``, so ``(n, len(knots) - 1)`` for ``n``
+    distances. There is no intercept column. The first column is ``x - knots[0]`` and the rest
+    are truncated cubics combined so that every column is linear outside the end knots. All
+    columns are 0 at the first knot and are in feet: the cubics are divided by the squared
+    distance between the end knots.
+    """
+    k = _checked_knots(knots)
+    t = np.asarray(x, dtype=np.float64)[..., None] - k
+    plus = np.maximum(t, 0.0)
+    cubes = plus * plus * plus / (k[-1] - k[0]) ** 2
+    # d[i] is linear beyond the last knot, and so is each difference with the last d.
+    d = (cubes[..., :-1] - cubes[..., -1:]) / (k[-1] - k[:-1])
+    curved = d[..., :-1] - d[..., -1:]
+    return np.concatenate([t[..., :1], curved], axis=-1)
+
+
+def corner_three(y_ft: ArrayLike) -> NDArray[np.bool_]:
+    """Whether a three at height ``y_ft`` (feet from the rim toward half court) is a corner three.
+
+    True at or below ``CORNER_BREAK_Y_FT`` (about 8.95 ft), where the corner line meets the
+    arc. The caller passes three-point attempts only; a long two at the same height is also
+    True.
+    """
+    return np.asarray(np.asarray(y_ft, dtype=np.float64) <= CORNER_BREAK_Y_FT, dtype=np.bool_)
+
+
+def _spline_distance(distance_ft: ArrayLike) -> NDArray[np.float64]:
+    """Distance as it enters the model, in feet: anything inside the arc counts as 23.75."""
+    d = np.asarray(distance_ft, dtype=np.float64)
+    if not np.all(np.isfinite(d)) or np.any(d < 0):
+        raise ValueError("distance_ft must be finite and non-negative")
+    return np.maximum(d, ARC_FT)
+
+
+def _player_codes(player: ArrayLike, *, lowest: int, n_players: int) -> NDArray[np.int64]:
+    codes = np.asarray(player)
+    if not np.issubdtype(codes.dtype, np.integer):
+        raise ValueError("player must hold integer codes")
+    if np.any(codes < lowest) or np.any(codes >= n_players):
+        raise ValueError(f"player codes must be between {lowest} and {n_players - 1}")
+    return codes.astype(np.int64)
+
+
+@dataclass(frozen=True)
+class AdjustedFit:
+    """Fitted coefficients, in log-odds.
+
+    ``beta`` holds the intercept, one value per spline column (log-odds per ft) and the corner
+    term. ``player_intercept`` and ``player_slope`` have one value per player; the slope is in
+    log-odds per ft about ``SLOPE_CENTER_FT`` and is all zeros when the fit has no slopes.
+    ``sd`` (log-odds) and ``sd_slope`` (log-odds per ft) are the penalties' standard
+    deviations. ``n_iter`` is the number of Newton steps taken.
+    """
+
+    knots_ft: tuple[float, ...]
+    beta: NDArray[np.float64]
+    player_intercept: NDArray[np.float64]
+    player_slope: NDArray[np.float64]
+    sd: float
+    sd_slope: float
+    n_iter: int
+
+    def make_rate(
+        self,
+        distance_ft: ArrayLike,
+        *,
+        intercept: ArrayLike = 0.0,
+        slope: ArrayLike = 0.0,
+        corner: ArrayLike = False,
+    ) -> NDArray[np.float64]:
+        """Modeled make probability at ``distance_ft`` (feet) for a given shooter.
+
+        ``intercept`` (log-odds) and ``slope`` (log-odds per ft about 27 ft) describe the
+        shooter; 0 is the center of the player penalty. The arguments broadcast. Distances
+        under 23.75 ft are treated as 23.75. Beyond the last knot the curve is linear in
+        log-odds, which extrapolates past the fitted range.
+        """
+        d = _spline_distance(distance_ft)
+        eta = self.beta[0] + natural_spline_basis(d, self.knots_ft) @ self.beta[1:-1]
+        eta = eta + self.beta[-1] * np.asarray(corner, dtype=bool)
+        eta = eta + np.asarray(intercept, dtype=np.float64)
+        eta = eta + np.asarray(slope, dtype=np.float64) * (d - SLOPE_CENTER_FT)
+        return np.asarray(expit(eta), dtype=np.float64)
+
+    def predict(
+        self, distance_ft: ArrayLike, corner: ArrayLike, player: ArrayLike
+    ) -> NDArray[np.float64]:
+        """Make probability of each shot, given its distance (feet), corner flag and player.
+
+        ``player`` holds the codes used in the fit. Code -1 means the fit never saw the player:
+        intercept 0 and slope 0.
+        """
+        codes = _player_codes(player, lowest=-1, n_players=len(self.player_intercept))
+        if not (np.shape(distance_ft) == np.shape(corner) == codes.shape) or codes.ndim != 1:
+            raise ValueError("distance_ft, corner and player must be 1-D arrays of equal length")
+        # Code -1 indexes the appended zero.
+        return self.make_rate(
+            distance_ft,
+            intercept=np.append(self.player_intercept, 0.0)[codes],
+            slope=np.append(self.player_slope, 0.0)[codes],
+            corner=corner,
+        )
+
+
+class AdjustedDesign:
+    """Shot locations and shooters, prepared once so that many fits can reuse them.
+
+    ``distance_ft`` is in feet, ``corner`` flags corner threes and ``player`` holds integer
+    codes from 0 to ``n_players - 1``, one value per shot. A player may have no shots.
+    ``knots_ft`` are the spline knots in feet.
+    """
+
+    n: int
+    n_players: int
+    player: NDArray[np.int64]
+    distance_ft: NDArray[np.float64]
+    corner: NDArray[np.bool_]
+    knots_ft: tuple[float, ...]
+
+    def __init__(
+        self,
+        distance_ft: ArrayLike,
+        corner: ArrayLike,
+        player: ArrayLike,
+        *,
+        n_players: int,
+        knots_ft: Sequence[float] = DEFAULT_KNOTS_FT,
+    ) -> None:
+        d = np.array(distance_ft, dtype=np.float64)
+        c = np.array(corner, dtype=bool)
+        codes = _player_codes(player, lowest=0, n_players=n_players)
+        if not (d.shape == c.shape == codes.shape) or d.ndim != 1:
+            raise ValueError("distance_ft, corner and player must be 1-D arrays of equal length")
+        if len(d) == 0:
+            raise ValueError("the design is empty: it needs at least one shot")
+        self.n, self.n_players = len(d), n_players
+        self.distance_ft, self.corner, self.player = d, c, codes
+        self.knots_ft = tuple(float(k) for k in _checked_knots(knots_ft))
+
+        inside = _spline_distance(d)
+        # One row per coefficient, so that products over the shots run along contiguous memory.
+        x = np.vstack([np.ones(self.n), natural_spline_basis(inside, self.knots_ft).T, c])
+        scale = np.sqrt(np.mean(x * x, axis=1))
+        self._scale = np.where(scale > 0, scale, 1.0)
+        self._x = x / self._scale[:, None]
+        # What each player term multiplies: 1 for the intercept, feet past 27 for the slope.
+        # Both are combinations of the first two rows of `x`: z = z_from_x @ x.
+        self._z = np.vstack([np.ones(self.n), inside - SLOPE_CENTER_FT])
+        self._z_from_x = np.zeros((2, len(x)))
+        self._z_from_x[0, 0] = 1.0
+        self._z_from_x[1, :2] = self.knots_ft[0] - SLOPE_CENTER_FT, self._scale[1]
+
+    def _player_sums(self, rows: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Sum each row of per-shot values by player: shape ``(len(rows), n_players)``."""
+        return np.stack(
+            [np.bincount(self.player, weights=row, minlength=self.n_players) for row in rows]
+        )
+
+    def fit(
+        self,
+        made: ArrayLike,
+        *,
+        sd: float,
+        sd_slope: float = 0.0,
+        weight: ArrayLike | None = None,
+        start: AdjustedFit | None = None,
+        tol: float = 1e-8,
+        max_iter: int = 50,
+    ) -> AdjustedFit:
+        """Penalized maximum likelihood fit to one make (1) or miss (0) per shot.
+
+        Minimizes the weighted negative log-likelihood plus ``sum(u**2) / (2 * sd**2)`` over
+        player intercepts ``u`` (log-odds) and ``sum(v**2) / (2 * sd_slope**2)`` over player
+        slopes ``v`` (log-odds per ft). ``sd_slope=0`` leaves the slopes out. ``weight`` counts
+        each shot that many times (default 1). A player whose shots all have weight 0 gets
+        intercept and slope exactly 0. ``start`` is an earlier fit on the same knots and
+        players to begin from; it saves steps and leaves the answer unchanged.
+
+        Newton's method stops after the first full step that moves no shot's log-odds by more
+        than ``tol``. Raises ``RuntimeError`` if ``max_iter`` steps do not get there, which is
+        also what happens when no finite optimum exists (for example, every shot was made).
+        Raises ``ValueError`` if the weighted shots do not determine the intercept, spline and
+        corner terms.
+        """
+        if not (math.isfinite(sd) and sd > 0):
+            raise ValueError("sd must be positive and finite")
+        if not (math.isfinite(sd_slope) and sd_slope >= 0):
+            raise ValueError("sd_slope must be non-negative and finite")
+        y = np.asarray(made, dtype=np.float64)
+        if y.shape != (self.n,) or not np.all((y == 0) | (y == 1)):
+            raise ValueError(f"made must hold {self.n} values, each 0 or 1")
+        w = np.ones(self.n) if weight is None else np.asarray(weight, dtype=np.float64)
+        if w.shape != (self.n,) or not np.all(np.isfinite(w) & (w >= 0)):
+            raise ValueError(f"weight must hold {self.n} finite, non-negative values")
+        _check_determined((self._x * w) @ self._x.T)
+
+        # Per-player terms: the intercept, and the slope if it is used. `u` and `precision`
+        # have one row per term; `z` has the term's value for every shot.
+        n_terms = 2 if sd_slope > 0 else 1
+        z = self._z[:n_terms]
+        precision = np.array([sd, sd_slope][:n_terms])[:, None] ** -2.0
+        gamma = np.zeros(len(self._x))
+        u = np.zeros((n_terms, self.n_players))
+        if start is not None:
+            if start.knots_ft != self.knots_ft or len(start.player_intercept) != self.n_players:
+                raise ValueError("start must come from a fit with the same knots and players")
+            gamma = start.beta * self._scale
+            u = np.stack([start.player_intercept, start.player_slope][:n_terms])
+            u = np.where(self._player_sums(w[None])[0] > 0, u, 0.0)
+
+        def log_odds(g: NDArray[np.float64], v: NDArray[np.float64]) -> NDArray[np.float64]:
+            return np.asarray(g @ self._x + np.sum(v[:, self.player] * z, axis=0))
+
+        wy = w * y
+
+        def objective(e: NDArray[np.float64], v: NDArray[np.float64]) -> float:
+            # log(1 + exp(e)) = -log(expit(-e)), which takes about half the time of logaddexp.
+            # It overflows to inf past e = 745; the step that led there is then halved.
+            with np.errstate(divide="ignore", invalid="ignore"):
+                loss = -(w @ np.log(expit(-e))) - wy @ e
+            return float(loss + 0.5 * np.sum(precision * v * v))
+
+        eta = log_odds(gamma, u)
+        value = objective(eta, u)
+        for n_iter in range(1, max_iter + 1):
+            d_gamma, d_u = self._newton_step(eta, u, w, wy, precision)
+            d_eta = log_odds(d_gamma, d_u)
+            if np.max(np.abs(d_eta)) <= tol:
+                return AdjustedFit(
+                    knots_ft=self.knots_ft,
+                    beta=(gamma + d_gamma) / self._scale,
+                    player_intercept=u[0] + d_u[0],
+                    player_slope=u[1] + d_u[1] if n_terms == 2 else np.zeros(self.n_players),
+                    sd=float(sd),
+                    sd_slope=float(sd_slope),
+                    n_iter=n_iter,
+                )
+            step, limit = 1.0, value + _ROUNDING * (1.0 + abs(value))
+            value = objective(eta + d_eta, u + d_u)
+            while not value <= limit and step > _MIN_STEP:
+                step /= 2.0
+                value = objective(eta + step * d_eta, u + step * d_u)
+            if not value <= limit:
+                raise RuntimeError("the fit did not converge: no step lowers the objective")
+            gamma, u, eta = gamma + step * d_gamma, u + step * d_u, eta + step * d_eta
+        raise RuntimeError(f"the fit did not converge in {max_iter} Newton steps")
+
+    def _newton_step(
+        self,
+        eta: NDArray[np.float64],
+        u: NDArray[np.float64],
+        w: NDArray[np.float64],
+        wy: NDArray[np.float64],
+        precision: NDArray[np.float64],
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Newton step for the shared coefficients (scaled) and the player terms.
+
+        The player block of the Hessian is one small matrix per player, so it is eliminated
+        first, which leaves a dense system the size of the shared coefficients.
+        """
+        x, z, z_from_x = self._x, self._z[: len(u)], self._z_from_x[: len(u)]
+        p = expit(eta)
+        residual = w * p - wy
+        x_h = x * (w * p * (1.0 - p))
+        shared = x_h @ x.T
+        grad_shared = x @ residual
+        grad_player = self._player_sums(residual * z) + precision * u
+
+        # cross: (players, terms, coefficients); player_block: (players, terms, terms)
+        sums = [self._player_sums(x_h), *(self._player_sums(x_h * row) for row in z[1:])]
+        cross = np.stack(sums).transpose(2, 0, 1)
+        player_block = cross @ z_from_x.T + np.diag(precision[:, 0])
+        solved = np.linalg.solve(player_block, np.dstack([cross, grad_player.T]))
+        solved_cross, solved_grad = solved[:, :, :-1], solved[:, :, -1]
+        reduced = shared - np.tensordot(cross, solved_cross, axes=([0, 1], [0, 1]))
+        reduced_grad = grad_shared - np.tensordot(cross, solved_grad, axes=([0, 1], [0, 1]))
+        try:
+            d_shared = -np.linalg.solve(reduced, reduced_grad)
+        except np.linalg.LinAlgError as err:
+            raise RuntimeError("the fit did not converge: the Newton system is singular") from err
+        return d_shared, -(solved_grad + solved_cross @ d_shared).T
+
+
+def _check_determined(gram: NDArray[np.float64]) -> None:
+    """Raise ``ValueError`` if a weighted Gram matrix of the shared columns is singular."""
+    size = np.sqrt(np.diag(gram))
+    if np.all(size > 0):
+        eig = np.linalg.eigvalsh(gram / np.outer(size, size))
+        if eig[0] > _RANK_TOL * eig[-1]:
+            return
+    raise ValueError("the weighted shots do not determine the intercept, spline and corner terms")
