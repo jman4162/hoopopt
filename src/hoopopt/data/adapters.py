@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import io
 import tarfile
+import zipfile
 from collections.abc import Iterable
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import polars as pl
@@ -18,10 +20,24 @@ _MAX_CSV_BYTES = 2 * 1024**3
 
 
 def _read_csv_bytes(path: Path) -> bytes:
-    """Return CSV bytes from a plain CSV or the first .csv member of a tar archive.
+    """Return CSV bytes from a plain CSV, a .zip, or a tar archive.
 
-    The member is read into memory; nothing is extracted to disk.
+    The first .csv member is read into memory; nothing is extracted to disk.
+    Zip members under ``__MACOSX/`` or named ``._*`` are skipped.
     """
+    if path.name.endswith(".zip"):
+        with zipfile.ZipFile(path) as zf:
+            for info in zf.infolist():
+                base = info.filename.rsplit("/", 1)[-1]
+                if (
+                    info.filename.endswith(".csv")
+                    and not info.filename.startswith("__MACOSX/")
+                    and not base.startswith("._")
+                ):
+                    if info.file_size > _MAX_CSV_BYTES:
+                        raise ValueError(f"{path}: member {info.filename} is too large")
+                    return zf.read(info)
+        raise ValueError(f"{path}: no .csv member found")
     if path.name.endswith((".tar.xz", ".tar", ".tar.gz")):
         with tarfile.open(path, "r:*") as tar:
             for member in tar:
@@ -34,6 +50,66 @@ def _read_csv_bytes(path: Path) -> bytes:
                     return f.read()
         raise ValueError(f"{path}: no .csv member found")
     return path.read_bytes()
+
+
+def _assemble(
+    p: Path,
+    *,
+    source: str,
+    source_units: str,
+    season: pl.Series,
+    game_id: pl.Series,
+    event_id: pl.Series,
+    period: pl.Series,
+    minutes: pl.Series,
+    seconds: pl.Series,
+    player_id: pl.Series,
+    player_name: pl.Series,
+    team_id: pl.Series,
+    src_x: pl.Series,
+    src_y: pl.Series,
+    x: np.ndarray[Any, np.dtype[np.float64]],
+    y: np.ndarray[Any, np.dtype[np.float64]],
+    made: pl.Series,
+    shot_type: pl.Series,
+    action_type: pl.Series,
+) -> pl.DataFrame:
+    """Build and validate the canonical table from per-source columns."""
+    n = len(x)
+    out = pl.DataFrame(
+        {
+            "league": pl.Series(["nba"] * n, dtype=pl.Utf8),
+            "season": season,
+            "game_id": "nba:" + game_id,
+            "event_id": event_id,
+            "period": period.cast(pl.Int8),
+            "period_seconds_left": (minutes.cast(pl.Int32) * 60 + seconds.cast(pl.Int32)).cast(
+                pl.Int16
+            ),
+            "shooter_id": "nba:" + player_id,
+            "shooter_name": player_name,
+            "team_id": "nba:" + team_id,
+            "x_ft": x,
+            "y_ft": y,
+            "source_x": src_x,
+            "source_y": src_y,
+            "source_units": pl.Series([source_units] * n, dtype=pl.Utf8),
+            "distance_ft": distance_ft(x, y) if n else np.empty(0),
+            "angle_rad": angle_rad(x, y) if n else np.empty(0),
+            "made": made,
+            "official_points": pl.Series(
+                np.where(shot_type.str.starts_with("3PT").to_numpy(), 3, 2), dtype=pl.Int8
+            ),
+            "action_type": action_type,
+            "shot_clock_ms": pl.Series([None] * n, dtype=pl.Int32),
+            "score_diff_before": pl.Series([None] * n, dtype=pl.Int16),
+            "source": pl.Series([source] * n, dtype=pl.Utf8),
+            "source_sha256": pl.Series([sha256_file(p)] * n, dtype=pl.Utf8),
+        }
+    )
+    out = out.select(list(CANONICAL_SCHEMA))
+    validate_schema(out)
+    return out
 
 
 def read_nba_shotdetail(path: str | Path) -> pl.DataFrame:
@@ -55,43 +131,62 @@ def read_nba_shotdetail(path: str | Path) -> pl.DataFrame:
     )
     src_x = df["LOC_X"].cast(pl.Float64)
     src_y = df["LOC_Y"].cast(pl.Float64)
-    x = (src_x / 10).to_numpy()
-    y = (src_y / 10).to_numpy()
-    n = df.height
-    out = pl.DataFrame(
-        {
-            "league": pl.Series(["nba"] * n, dtype=pl.Utf8),
-            "season": season,
-            "game_id": "nba:" + df["_gid"],
-            "event_id": df["GAME_EVENT_ID"].cast(pl.Int64),
-            "period": df["PERIOD"].cast(pl.Int8),
-            "period_seconds_left": (
-                df["MINUTES_REMAINING"].cast(pl.Int32) * 60 + df["SECONDS_REMAINING"].cast(pl.Int32)
-            ).cast(pl.Int16),
-            "shooter_id": "nba:" + df["PLAYER_ID"],
-            "shooter_name": df["PLAYER_NAME"],
-            "team_id": "nba:" + df["TEAM_ID"],
-            "x_ft": x,
-            "y_ft": y,
-            "source_x": src_x,
-            "source_y": src_y,
-            "source_units": pl.Series(["tenths_ft_rim_origin"] * n, dtype=pl.Utf8),
-            "distance_ft": distance_ft(x, y) if n else np.empty(0),
-            "angle_rad": angle_rad(x, y) if n else np.empty(0),
-            "made": df["SHOT_MADE_FLAG"] == "1",
-            "official_points": pl.Series(
-                np.where(df["SHOT_TYPE"].str.starts_with("3PT").to_numpy(), 3, 2), dtype=pl.Int8
-            ),
-            "action_type": df["ACTION_TYPE"],
-            "shot_clock_ms": pl.Series([None] * n, dtype=pl.Int32),
-            "score_diff_before": pl.Series([None] * n, dtype=pl.Int16),
-            "source": pl.Series(["nba_data"] * n, dtype=pl.Utf8),
-            "source_sha256": pl.Series([sha256_file(p)] * n, dtype=pl.Utf8),
-        }
+    return _assemble(
+        p,
+        source="nba_data",
+        source_units="tenths_ft_rim_origin",
+        season=season,
+        game_id=df["_gid"],
+        event_id=df["GAME_EVENT_ID"].cast(pl.Int64),
+        period=df["PERIOD"],
+        minutes=df["MINUTES_REMAINING"],
+        seconds=df["SECONDS_REMAINING"],
+        player_id=df["PLAYER_ID"],
+        player_name=df["PLAYER_NAME"],
+        team_id=df["TEAM_ID"],
+        src_x=src_x,
+        src_y=src_y,
+        x=(src_x / 10).to_numpy(),
+        y=(src_y / 10).to_numpy(),
+        made=df["SHOT_MADE_FLAG"] == "1",
+        shot_type=df["SHOT_TYPE"],
+        action_type=df["ACTION_TYPE"],
     )
-    out = out.select(list(CANONICAL_SCHEMA))
-    validate_schema(out)
-    return out
+
+
+def read_domsamangy(path: str | Path) -> pl.DataFrame:
+    """Read a DomSamangy/NBA_Shots_04_25 file (.zip or .csv) into the canonical table.
+
+    LOC_X/LOC_Y are feet with x mirrored and y measured from the baseline, so
+    ``x_ft = -LOC_X`` and ``y_ft = LOC_Y - 5.25``. ``event_id`` is null because
+    the source has no GAME_EVENT_ID.
+    """
+    p = Path(path)
+    df = pl.read_csv(io.BytesIO(_read_csv_bytes(p)), infer_schema_length=0)
+    src_x = df["LOC_X"].cast(pl.Float64)
+    src_y = df["LOC_Y"].cast(pl.Float64)
+    n = df.height
+    return _assemble(
+        p,
+        source="NBA_Shots_04_25",
+        source_units="ft_baseline_origin_mirrored_x",
+        season=df["SEASON_2"],
+        game_id=df["GAME_ID"].str.zfill(10),
+        event_id=pl.Series([None] * n, dtype=pl.Int64),
+        period=df["QUARTER"].cast(pl.Int8),
+        minutes=df["MINS_LEFT"],
+        seconds=df["SECS_LEFT"],
+        player_id=df["PLAYER_ID"],
+        player_name=df["PLAYER_NAME"],
+        team_id=df["TEAM_ID"],
+        src_x=src_x,
+        src_y=src_y,
+        x=(-src_x).to_numpy(),
+        y=(src_y - 5.25).to_numpy(),
+        made=df["SHOT_MADE"].str.to_uppercase() == "TRUE",
+        shot_type=df["SHOT_TYPE"],
+        action_type=df["ACTION_TYPE"],
+    )
 
 
 def read_shots(paths: Iterable[str | Path]) -> pl.DataFrame:
@@ -101,6 +196,8 @@ def read_shots(paths: Iterable[str | Path]) -> pl.DataFrame:
         p = Path(raw_path)
         if p.name.startswith("shotdetail_"):
             frames.append(read_nba_shotdetail(p))
+        elif p.name.startswith("NBA_") and "_Shots" in p.name:
+            frames.append(read_domsamangy(p))
         else:
             raise ValueError(f"unrecognized shot file name: {p.name}")
     if not frames:
