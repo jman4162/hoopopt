@@ -7,6 +7,7 @@ package or from tests.
 
 from __future__ import annotations
 
+import shutil
 import urllib.request
 from pathlib import Path
 
@@ -14,6 +15,26 @@ from hoopopt.data.provenance import PINNED_FILES, ProvenanceError, verify_file
 
 RAW_DIR = Path(__file__).resolve().parents[2] / "data" / "raw"
 SUBDIR = {"nba_data": "shufinskiy", "NBA_Shots_04_25": "domsamangy"}
+TIMEOUT_S = 60  # per socket operation (connect and each read), not the whole download
+
+
+def _download(url: str, dest: Path, sha256: str) -> None:
+    """Stream ``url`` to ``dest`` + ".part", verify it, then move it into place.
+
+    The .part file is deleted on any failure, including a checksum mismatch or Ctrl-C.
+    """
+    tmp = dest.with_name(dest.name + ".part")
+    try:
+        with (
+            urllib.request.urlopen(url, timeout=TIMEOUT_S) as resp,  # noqa: S310 - pinned https URLs
+            tmp.open("wb") as out,
+        ):
+            shutil.copyfileobj(resp, out, length=1024 * 1024)
+        verify_file(tmp, sha256)
+        tmp.replace(dest)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def _present_and_verified(path: Path, sha256: str) -> bool:
@@ -37,11 +58,8 @@ def main() -> None:
             print(f"ok       {dest.relative_to(RAW_DIR)}")
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dest.with_name(dest.name + ".part")
         print(f"fetching {pin.url}")
-        urllib.request.urlretrieve(pin.url, tmp)  # noqa: S310 - pinned https URLs only
-        verify_file(tmp, pin.sha256)
-        tmp.replace(dest)
+        _download(pin.url, dest, pin.sha256)
         print(f"ok       {dest.relative_to(RAW_DIR)}")
 
 
