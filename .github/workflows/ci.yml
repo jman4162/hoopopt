@@ -55,6 +55,7 @@ jobs:
               "hoopopt.shots.evaluation",
               "hoopopt.shots.scenarios",
               "hoopopt.shots.selection",
+              "hoopopt.simulation.rates",
               "hoopopt.data.synthetic",
           ]
           for name in modules:
