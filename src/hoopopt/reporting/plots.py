@@ -12,6 +12,7 @@ import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.colors import LogNorm
 from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
 from matplotlib.patches import Circle, Polygon
 from numpy.typing import ArrayLike, NDArray
 
@@ -36,6 +37,8 @@ _LANE_HALF_WIDTH_FT = 8.0  # 16 ft lane
 _FREE_THROW_Y_FT = 13.75  # free-throw line, 19 ft from the baseline
 _CENTER_CIRCLE_R_FT = 6.0
 _RIM_R_FT = 0.75
+_ARC_LABEL_DEG = 20.0  # arc labels sit this far off the court's centerline, sides alternating
+_WHITE_BOX: dict[str, Any] = {"facecolor": "white", "edgecolor": "none", "alpha": 0.85, "pad": 1.0}
 
 
 def _style(ax: Axes, *, grid: bool = True) -> None:
@@ -65,11 +68,23 @@ def _regular(table: BinTable) -> slice:
     return slice(0, len(table.lower_ft) - 1)
 
 
+def _widest_gap(lo: float, hi: float, cuts: Sequence[float]) -> tuple[float, float]:
+    """The widest interval of [lo, hi] that none of ``cuts`` falls inside."""
+    pts = sorted({lo, hi, *(c for c in cuts if lo < c < hi)})
+    return max(zip(pts[:-1], pts[1:], strict=True), key=lambda g: g[1] - g[0])
+
+
 def _rate_series(
-    ax: Axes, centers: NDArray[np.float64], t: BinTable, sl: slice, color: str
-) -> None:
+    ax: Axes,
+    centers: NDArray[np.float64],
+    t: BinTable,
+    sl: slice,
+    color: str,
+    hollow_label: str,
+) -> Line2D:
     """Supported bins: solid line and credible band. Unsupported bins with attempts: hollow
-    markers. Bins with no attempts: nothing."""
+    markers, labeled ``hollow_label``. Bins with no attempts: nothing. Returns the line that
+    holds the hollow markers."""
     has_data = t.attempts[sl] > 0
     sup = t.supported[sl] & has_data
     rate = t.smoothed_rate[sl]
@@ -85,7 +100,7 @@ def _rate_series(
         centers, np.where(sup, rate, np.nan), color=color, linewidth=1.6, marker="o", markersize=3.5
     )
     hollow = ~sup & has_data & np.isfinite(rate)
-    ax.plot(
+    (line,) = ax.plot(
         centers,
         np.where(hollow, rate, np.nan),
         linestyle="none",
@@ -93,7 +108,9 @@ def _rate_series(
         markersize=4.5,
         markerfacecolor="white",
         markeredgecolor=color,
+        label=hollow_label,
     )
+    return line
 
 
 def data_cliff_figure(
@@ -101,7 +118,7 @@ def data_cliff_figure(
     period_end: BinTable,
     *,
     lines_ft: Sequence[float] = (23.75, 30.0, 32.0, 36.0, 40.0),
-    xlim_ft: tuple[float, float] = (22.0, 51.0),
+    xlim_ft: tuple[float, float] | None = None,
     support_limit_ft: float | None = None,
     period_end_s: float = 3.0,
 ) -> Figure:
@@ -109,6 +126,9 @@ def data_cliff_figure(
 
     Both tables must share bin edges. ``period_end_s`` is the cutoff the period-end table
     was built with (``add_strata(period_end_s=...)``); it is used only in the legend label.
+    The open-ended overflow bin is not drawn, and ``xlim_ft`` defaults to 22 ft through the
+    upper edge of the last regular bin. Hollow markers (bins with attempts but below the
+    table's ``min_support``) get a legend entry per series that shows any.
     """
     if not (
         np.array_equal(normal.lower_ft, period_end.lower_ft)
@@ -121,16 +141,27 @@ def data_cliff_figure(
     lower = normal.lower_ft[sl]
     edges = np.append(lower, normal.upper_ft[sl][-1])
     centers = (lower + normal.upper_ft[sl]) / 2
+    if xlim_ft is None:
+        xlim_ft = (22.0, float(edges[-1]))
 
     def _attempts(t: BinTable) -> NDArray[np.float64]:
         a = t.attempts[sl].astype(np.float64)
         a[a == 0] = np.nan  # zero cannot be drawn on a log axis
         return a
 
-    top.stairs(_attempts(normal), edges, color=PALETTE["blue"], linewidth=1.6, label="Normal play")
+    # baseline=None: no vertical edge down to the axis where the steps end.
+    top.stairs(
+        _attempts(normal),
+        edges,
+        baseline=None,
+        color=PALETTE["blue"],
+        linewidth=1.6,
+        label="Normal play",
+    )
     top.stairs(
         _attempts(period_end),
         edges,
+        baseline=None,
         color=PALETTE["vermillion"],
         linewidth=1.6,
         label=f"Period-end (≤{period_end_s:g} s left)",
@@ -139,8 +170,27 @@ def data_cliff_figure(
     top.set_ylabel("Attempts per 1 ft bin (log scale)")
     top.legend(loc="upper right", frameon=False, fontsize=_FONT)
 
-    for table, color in ((normal, PALETTE["blue"]), (period_end, PALETTE["vermillion"])):
-        _rate_series(bottom, centers, table, sl, color)
+    in_view = (centers >= xlim_ft[0]) & (centers <= xlim_ft[1])
+    hollow_handles: list[Line2D] = []
+    for table, color, name in (
+        (normal, PALETTE["blue"], "Normal play"),
+        (period_end, PALETTE["vermillion"], "Period-end"),
+    ):
+        label = f"{name}, below minimum support (<{table.min_support} attempts)"
+        hollow = _rate_series(bottom, centers, table, sl, color, label)
+        if np.isfinite(np.asarray(hollow.get_ydata(), dtype=np.float64)[in_view]).any():
+            hollow_handles.append(hollow)
+    if hollow_handles:
+        # An opaque frame, so the dashed lines in the shaded region do not run through it.
+        bottom.legend(
+            handles=hollow_handles,
+            loc="upper right",
+            fontsize=_FONT,
+            frameon=True,
+            facecolor="white",
+            edgecolor="none",
+            framealpha=1.0,
+        )
     bottom.set_ylabel("Smoothed make rate")
     bottom.set_xlabel("Shot distance from the rim (ft)")
     bottom.set_xlim(*xlim_ft)
@@ -166,13 +216,17 @@ def data_cliff_figure(
                 color=PALETTE["muted"],
             )
     if support_limit_ft is not None and support_limit_ft < xlim_ft[1]:
+        # Center the label in the widest stretch of shading that no dashed line crosses.
+        visible = [x for x in lines_ft if xlim_ft[0] <= x <= xlim_ft[1]]
+        gap = _widest_gap(support_limit_ft, xlim_ft[1], visible)
         top.text(
-            (support_limit_ft + xlim_ft[1]) / 2,
-            0.62,
-            "normal play below minimum support",
+            sum(gap) / 2,
+            0.6,
+            "normal play below\nminimum support",
             transform=top.get_xaxis_transform(),
             ha="center",
-            va="bottom",
+            va="center",
+            multialignment="center",
             fontsize=8.5,
             color=PALETTE["muted"],
         )
@@ -245,36 +299,50 @@ def court_figure(
         cbar.ax.tick_params(labelsize=_FONT, colors=PALETTE["muted"])
 
     _draw_court(ax, court, y_max_ft)
-    tx, ty = three_point_line_points(
-        court, ruleset.three_point.radius_ft, ruleset.three_point.corner_ft
-    )
+    r3 = ruleset.three_point.radius_ft
+    tx, ty = three_point_line_points(court, r3, ruleset.three_point.corner_ft)
     ax.plot(tx, ty, color=PALETTE["ink"], linewidth=1.4)
+    ax.text(  # inside the arc, low enough that the label's corners clear the line
+        0.0,
+        r3 - 1.5,
+        f"3-pt line \u00b7 {r3:g} ft",
+        ha="center",
+        va="top",
+        fontsize=8.5,
+        color=PALETTE["ink"],
+        bbox=_WHITE_BOX,
+    )
 
-    def _arc(radius: float, label: str, color: str, linestyle: str) -> None:
+    def _arc(radius: float, label: str, color: str, linestyle: str, side: float) -> None:
         ax_, ay_ = arc_points(court, radius)
         inside = ay_ <= y_max_ft
         ax.plot(ax_[inside], ay_[inside], color=color, linewidth=1.8, linestyle=linestyle)
-        # Label at the top of the arc, or where it leaves the plot if the apex is above y_max.
-        lx, ly = (
-            (0.0, radius)
-            if radius <= y_max_ft
-            else (float(np.sqrt(radius**2 - y_max_ft**2)), y_max_ft)
-        )
+        # Label on the arc, _ARC_LABEL_DEG off the centerline on ``side``, clear of the
+        # center circle; farther round if that point is above the drawn court.
+        theta = np.deg2rad(_ARC_LABEL_DEG)
+        top_y = y_max_ft - 1.0
+        if radius * np.cos(theta) > top_y:
+            theta = float(np.arccos(top_y / radius))
         ax.text(
-            lx,
-            ly + 0.5,
+            side * radius * np.sin(theta),
+            radius * np.cos(theta),
             label,
+            rotation=-side * np.rad2deg(theta),
+            rotation_mode="anchor",
             ha="center",
-            va="bottom",
+            va="center",
             fontsize=8.5,
             color=color,
-            bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.85, "pad": 1.0},
+            bbox=_WHITE_BOX,
         )
 
-    for z in ruleset.zones:
-        _arc(z.radius_ft, f"{z.points} pt \u00b7 {z.radius_ft:g} ft", PALETTE["vermillion"], "-")
-    for r in extra_arcs_ft:
-        _arc(r, f"{r:g} ft", PALETTE["green"], "--")
+    arcs = [
+        (z.radius_ft, f"{z.points} pt \u00b7 {z.radius_ft:g} ft", PALETTE["vermillion"], "-")
+        for z in ruleset.zones
+    ] + [(r, f"{r:g} ft", PALETTE["green"], "--") for r in extra_arcs_ft]
+    # Alternate sides by radius so neighbouring arcs' labels sit far apart.
+    for i, (radius, label, color, linestyle) in enumerate(sorted(arcs, key=lambda a: a[0])):
+        _arc(radius, label, color, linestyle, -1.0 if i % 2 == 0 else 1.0)
 
     if support_limit_ft is not None and support_limit_ft < y_max_ft:
         ax_, ay_ = arc_points(court, support_limit_ft)
@@ -343,7 +411,7 @@ def shooter_concentration_figure(
     ax.xaxis.set_major_formatter(lambda v, _: f"{v:.0%}")
     ax.set_xlabel("Share of attempts in the band (labels show makes/attempts)")
     ax.set_title(
-        f"Top {n} shooters take {top_share(table, n):.0%} of {band_label} attempts",
+        f"Top {n} shooters take {top_share(table, n):.1%} of {band_label} attempts",
         fontsize=11,
     )
     _style(ax)
