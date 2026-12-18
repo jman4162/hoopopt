@@ -36,12 +36,12 @@ These settle what the text leaves to the builder. None changes a rule.
 2. **Home team** is the team whose player events carry `HOMEDESCRIPTION`. A team rebound or team turnover has no `PLAYER1_TEAM_ID`; its team is `PLAYER1_ID`.
 3. **Shot type and place** come from `shotdetail` (official points, coordinates), matched on game and `GAME_EVENT_ID` = `EVENTNUM`. Unmatched shots are dropped and counted. Every three counted in p3, p3_must, p3_end and r3 is inside 34 ft.
 4. **Free-throw codes:** 10 is "1 of 1", 11 "1 of 2", 12 "2 of 2", 13 to 15 "of 3". `ft` uses codes 10 to 15. The last free throw of a trip is code 10, 12 or 15. Codes 16 and up are technical, flagrant or clear-path and are left out.
-5. **The foul behind a "1 of 2"** is the nearest earlier foul row (type 6) by the other team at the same clock, skipping technical codes 11, 16, 17 and 18. Shooting foul: code 2. Intentional foul: codes 1 and 28.
+5. **The foul behind a "1 of 2"** is the nearest earlier foul row (type 6) by the other team at the same clock, skipping technical codes 11, 16, 17, 18 and 32 (flopping, from 2023-24). Shooting foul: code 2. Intentional foul: codes 1 and 28.
 6. **A miss's rebound** is the next type 4 row in the same game and period, if it comes before the next row of type 1, 2 or 3 and its clock is above 0 s.
 7. **Margins** are from the side of the team taking the action (the fouled team for `s2`). "Within 8" and "trailing by 3 or more" use the score before the event.
 8. **h** is the turnovers of close late possessions, leaving out shot-clock violations, over the total of start minus end seconds, both from `pbpstats`.
 9. **k:** for each close possession that starts with the offense ahead, the first intentional foul by the defense with start ≥ clock ≥ end. When two possessions fit, the one that came first in the game (higher start, then higher end); the file is not in time order. The wait is start minus the foul's clock.
-10. **Resampling weights** are whole counts per game. `k` is the median of the waits repeated by their counts, then rounded with halves up.
+10. **Resampling weights** are whole counts per game. `k` is the median of the waits repeated by their counts, then rounded with halves up, and at least 1.
 11. **"More than k seconds left"** holds for both foul rules, "trailing" and "any".
 12. **A shot's rate group** at second t: end (t ≤ 3, or the last second of the shot clock), else p3_must (a three or deeper, trailing by 3 or more, t ≤ 24), else regular.
 13. **The kind a possession ends in** is its last shot's points (a shooting foul on a two counts as two), or foul, turnover or none, up to the change of possession or the end of the game.
@@ -186,7 +186,7 @@ def test_winner_is_the_offenses_result(): ...
 ```
 
 - [ ] **Step 2:** Run them. Expected: FAIL, no module.
-- [ ] **Step 3:** Implement, following Readings 1 to 11. Solve the move with `scipy.optimize.brentq` on log-odds in [-10, 10]. Every filter uses the score before the event. `dropped` counts unmatched shots, misses with no rebound, rebounds at 0 s, possession keys with two records, games without possessions, and makes whose recorded score step is wrong (not the make's points, to its own team).
+- [ ] **Step 3:** Implement, following Readings 1 to 11. Solve the move with `scipy.optimize.brentq` on log-odds in [-10, 10]. Every filter uses the score before the event. `dropped` counts unmatched shots, misses with no rebound, rebounds at 0 s, possession keys with two records, games without possessions, "1 of 2" free throws with no foul behind them, and makes whose recorded score step is wrong (not the make's points, to its own team).
 - [ ] **Step 4:** Run the tests, then all checks, then the same on Python 3.11. Expected: pass.
 - [ ] **Step 5:** Commit: `Measure late-game rates from possessions and events`.
 

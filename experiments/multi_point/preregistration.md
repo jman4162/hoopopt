@@ -400,5 +400,7 @@ of all five seasons and counts of rows, games and possessions. No line above cha
 - **Three training games start with points that have no event:** 0022100016, 0022100467 and
   0022200466, with 1, 1 and 2 points. Their first-quarter possessions leave those points out of
   `STARTSCOREDIFFERENTIAL`. It is used as given.
+- **k is at least 1 s.** A foul that took no time would let the two teams trade fouls on a stopped
+  clock without end.
 - The builder's readings of smaller points, such as the event codes, are in
   `docs/superpowers/plans/2026-12-18-plan-3-late-game-solver.md`.
