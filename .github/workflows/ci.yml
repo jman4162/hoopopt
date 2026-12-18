@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ${{ matrix.os }}
@@ -17,8 +20,40 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ matrix.python }}
-      - run: uv sync --all-extras
+      - run: uv sync --locked --all-extras
       - run: uv run ruff check
       - run: uv run ruff format --check
       - run: uv run mypy src
       - run: uv run pytest -m "not data"
+
+  core-only:
+    # Install without extras and import every module that must work on numpy/scipy/pyyaml.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.11"
+      - run: uv sync --locked --no-dev
+      - name: Import core modules without extras
+        run: |
+          uv run --no-sync python - <<'EOF'
+          import importlib
+          import importlib.util
+
+          for extra in ("polars", "pyarrow", "matplotlib", "sklearn"):
+              assert importlib.util.find_spec(extra) is None, f"{extra} is installed"
+          modules = [
+              "hoopopt",
+              "hoopopt.geometry",
+              "hoopopt.rules",
+              "hoopopt.rulesets.nba",
+              "hoopopt.types",
+              "hoopopt.shots.binned",
+              "hoopopt.shots.selection",
+              "hoopopt.data.synthetic",
+          ]
+          for name in modules:
+              importlib.import_module(name)
+          print("imported without extras:", ", ".join(modules))
+          EOF

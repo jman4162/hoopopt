@@ -23,6 +23,10 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/hoopopt"]
 
+[tool.hatch.build.targets.sdist]
+# Hatchling already honors the root .gitignore; these repeat the entries that must never ship.
+exclude = ["/.superpowers", "/data", "*.local.md", "/hoopopt_spec_v0.1.md"]
+
 [tool.ruff]
 line-length = 100
 target-version = "py311"

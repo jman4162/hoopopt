@@ -6,6 +6,9 @@ hoopopt_spec_v0.1.md
 /data/
 runs/
 
+# Agent working notes (plans and reviews live in docs/superpowers)
+.superpowers/
+
 # Python
 __pycache__/
 *.py[cod]
