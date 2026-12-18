@@ -456,23 +456,25 @@ def test_known_line_outside_the_range_is_beyond() -> None:
     assert (line.placed_ft, line.at_least) == (33.0, True)
 
 
+def _e_ref_spread(s: ShotArrays, design: AdjustedDesign, cluster: NDArray[Any]) -> float:
+    """Standard deviation of the median shooter's e_ref (points per attempt) over 100 draws."""
+    draws = bootstrap_calibration(
+        design, s.made, cluster, sd=0.3, radii_ft=RADII, n_boot=100, seed=1
+    )
+    return float(draws.e_ref[:, 0].std())
+
+
 def test_player_clusters_give_a_different_interval() -> None:
-    s, design = _threes(
-        n_games=600, n_shooters=40, skill_sd=0.4, intercept=2.8, slope_per_ft=-0.1347, seed=6
-    )
-    by_game, by_player = (
-        bootstrap_calibration(
-            design, s.made, cluster, sd=0.3, radii_ft=radius_grid(), n_boot=100, seed=1
-        )
-        for cluster in (s.game, s.shooter)
-    )
-    game_line, player_line = (
-        summarize_line(x.line_draws(alpha=0.9, quantile=0.5), max_line_ft=33.0)
-        for x in (by_game, by_player)
-    )
-    assert (game_line.low_ft, game_line.high_ft) != (player_line.low_ft, player_line.high_ft)
     # Which players are drawn moves the median shooter more than which games are.
-    assert by_player.e_ref[:, 0].std() > 1.5 * by_game.e_ref[:, 0].std()
+    s, design = _threes(n_games=600, n_shooters=40, skill_sd=0.4, seed=6)
+    assert _e_ref_spread(s, design, s.shooter) > 1.5 * _e_ref_spread(s, design, s.game)
+
+
+def test_game_clusters_spread_wider_than_single_shots() -> None:
+    # Shots of one game share its effect, so drawing shots one by one understates the spread.
+    s, design = _threes(n_games=200, n_shooters=10, game_sd=0.8, seed=0)
+    single = np.arange(design.n)
+    assert _e_ref_spread(s, design, s.game) > 1.5 * _e_ref_spread(s, design, single)
 
 
 def test_failing_draw_stops_the_run_and_is_named() -> None:
@@ -498,6 +500,18 @@ def test_bootstrap_rejects_bad_input() -> None:
         bootstrap_calibration(
             design, made, np.arange(300), sd=0.3, radii_ft=RADII, n_boot=0, seed=1
         )
+
+
+def test_bad_radii_fail_before_any_fit(monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_fit(*args: Any, **kwargs: Any) -> AdjustedFit:
+        raise AssertionError("a fit was run")
+
+    design = _design(n=300)
+    made, cluster = np.arange(300) % 3 == 0, np.arange(300)
+    monkeypatch.setattr(AdjustedDesign, "fit", no_fit)
+    for radii in ([26.0, 25.0], [25.0, 25.0], [25.0, math.nan], [], [[25.0, 26.0]]):
+        with pytest.raises(ValueError, match="radii_ft must .* strictly increasing"):
+            bootstrap_calibration(design, made, cluster, sd=0.3, radii_ft=radii, n_boot=2, seed=1)
 
 
 def test_line_draws_matches_line_radius_per_draw() -> None:

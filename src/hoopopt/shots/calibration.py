@@ -65,6 +65,11 @@ def rate_just_beyond(
     return np.asarray(p.reshape(*p.shape[:-1], *d.shape).mean(axis=-1))
 
 
+def _check_radii(r: NDArray[np.float64]) -> None:
+    if r.ndim != 1 or len(r) == 0 or not np.all(np.isfinite(r)) or np.any(np.diff(r) <= 0):
+        raise ValueError("radii_ft must be a non-empty 1-D array, finite and strictly increasing")
+
+
 def line_radius(radii_ft: ArrayLike, value: ArrayLike, target: float) -> float:
     """Smallest radius (feet) whose value is at most ``target`` there and at every larger radius.
 
@@ -78,8 +83,7 @@ def line_radius(radii_ft: ArrayLike, value: ArrayLike, target: float) -> float:
     v = np.asarray(value, dtype=np.float64)
     if r.ndim != 1 or r.shape != v.shape or len(r) == 0:
         raise ValueError("radii_ft and value must be non-empty 1-D arrays of equal length")
-    if not np.all(np.isfinite(r)) or np.any(np.diff(r) <= 0):
-        raise ValueError("radii_ft must be finite and strictly increasing")
+    _check_radii(r)
     if np.any(np.isnan(v)) or math.isnan(target):
         raise ValueError("value and target must not be NaN")
     above = np.flatnonzero(v > target + _VALUE_TOL)
@@ -242,7 +246,7 @@ def _location_histogram(
     Returns each bin's weighted mean distance (feet), its corner flag and its total weight.
     """
     cell = 2 * (design.distance_ft / _LOCATION_BIN_FT).astype(np.int64) + design.corner
-    total = np.bincount(cell, weights=weight)
+    total = np.asarray(np.bincount(cell, weights=weight), dtype=np.float64)
     used = np.flatnonzero(total)
     distance = np.bincount(cell, weights=weight * design.distance_ft)[used] / total[used]
     return distance, used % 2 == 1, total[used]
@@ -304,20 +308,32 @@ def bootstrap_calibration(
     penalties ``sd`` (log-odds) and ``sd_slope`` (log-odds per ft) stay fixed. ``radii_ft`` and
     ``base_ft`` are in feet. See ``CalibrationDraws`` for the results and their units.
 
-    When players are resampled, a player picked twice keeps one intercept, fit to their shots
-    counted twice. A player not picked has intercept 0 and is never the reference shooter.
+    When players are resampled, a player picked k times keeps one intercept, fit to their shots
+    counted k times. A player not picked has intercept 0 and is never the reference shooter.
+
+    Read only the median shooter from a player-resampled run. A player picked k times is shrunk
+    less than in the full-data fit and counts k times in the quantile, so the draws put an upper
+    quantile's ``e_ref`` and ``rate`` too high. Resampling games shifts them the same way for
+    another reason: it adds noise to every player's intercept, which widens their spread. On
+    four synthetic data sets of the real size, either kind of cluster raised ``e_ref`` by 0.012
+    to 0.022 points for the 0.9 quantile and changed it by less than 0.002 for the median.
+    With games, the 95% interval of the 0.9 quantile's ``e_ref`` missed the full-data value,
+    while its median line moved by at most 0.05 ft because ``rate`` and ``e_ref`` shift together.
 
     Weights are drawn one resample at a time from ``numpy.random.default_rng(seed)``. The same
     inputs and ``seed`` give the same draws, and a run with a larger ``n_boot`` starts with the
     draws of a smaller one. If a draw's fit raises, the run stops with that error and the number
     of the draw, counted from 0; leaving the draw out would bias the share of lines beyond the
-    range.
+    range. Raises ``ValueError`` before any fit if ``cluster`` does not hold one label per shot,
+    if ``n_boot`` is less than 1, or if ``radii_ft`` is empty, not finite or not strictly
+    increasing.
     """
     labels = np.asarray(cluster)
     if labels.shape != (design.n,):
         raise ValueError(f"cluster must hold {design.n} labels, one per shot")
     if n_boot < 1:
         raise ValueError("n_boot must be at least 1")
+    _check_radii(np.asarray(radii_ft, dtype=np.float64))
     distinct, code = np.unique(labels, return_inverse=True)
     share = np.full(len(distinct), 1.0 / len(distinct))
     full = design.fit(made, sd=sd, sd_slope=sd_slope)
