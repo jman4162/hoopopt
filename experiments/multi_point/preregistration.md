@@ -392,8 +392,13 @@ of all five seasons and counts of rows, games and possessions. No line above cha
   the training season's check.
 - **The possession file is not in time order.** Where a foul fits two possessions that touch the
   same second, it belongs to the one that came first in the game.
-- **Replay rows can show a score early.** In the first quarters, one made shot and three made free
-  throws were listed after a replay row that already held their points. The rule for the score
-  before an event stays as written, and the write-up gives the number of late makes affected.
+- **A few recorded scores are wrong.** In the first quarters, 31 of 171,526 made shots and free
+  throws do not raise the recorded score by their own points, and 68 of 328,071 attempts have a
+  wrong score on the row before them. Most come from replay rows, from makes listed out of order and
+  from one scrambled game (0022201076). The rule for the score before an event stays as written. The
+  write-up gives the number of late makes with a wrong step.
+- **Three training games start with points that have no event:** 0022100016, 0022100467 and
+  0022200466, with 1, 1 and 2 points. Their first-quarter possessions leave those points out of
+  `STARTSCOREDIFFERENTIAL`. It is used as given.
 - The builder's readings of smaller points, such as the event codes, are in
   `docs/superpowers/plans/2026-12-18-plan-3-late-game-solver.md`.
