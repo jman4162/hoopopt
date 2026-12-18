@@ -5,6 +5,7 @@ import tarfile
 from collections.abc import Callable
 from pathlib import Path
 
+import polars as pl
 import pytest
 
 from hoopopt.data.adapters import read_nba_shotdetail
@@ -29,6 +30,20 @@ def test_shotdetail_mapping() -> None:
     b = df.row(1, named=True)
     assert b["game_id"] == "nba:0022400002" and b["period"] == 5 and b["y_ft"] == 60.0
     assert df["shot_clock_ms"].null_count() == 3  # never fabricated
+
+
+def test_null_shot_type_gives_null_official_points(tmp_path: Path) -> None:
+    lines = FIX.read_text().splitlines()
+    header = lines[0].split(",")
+    col = header.index("SHOT_TYPE")
+    row = lines[1].split(",")
+    row[col] = ""  # read as null
+    f = tmp_path / "shotdetail_null_type.csv"
+    f.write_text("\n".join([lines[0], ",".join(row), *lines[2:]]) + "\n")
+    df = read_nba_shotdetail(f)
+    assert df["official_points"].dtype == pl.Int8
+    assert df["official_points"].to_list() == [None, 3, 2]
+    validate_schema(df)
 
 
 def test_validate_schema_rejects_bad_frames() -> None:

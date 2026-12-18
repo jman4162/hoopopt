@@ -97,9 +97,8 @@ def _assemble(
             "distance_ft": distance_ft(x, y) if n else np.empty(0),
             "angle_rad": angle_rad(x, y) if n else np.empty(0),
             "made": made,
-            "official_points": pl.Series(
-                np.where(shot_type.str.starts_with("3PT").to_numpy(), 3, 2), dtype=pl.Int8
-            ),
+            # 3 for "3PT...", 2 for any other label, null where the label is null.
+            "official_points": (shot_type.str.starts_with("3PT").cast(pl.Int8) + 2).cast(pl.Int8),
             "action_type": action_type,
             "shot_clock_ms": pl.Series([None] * n, dtype=pl.Int32),
             "score_diff_before": pl.Series([None] * n, dtype=pl.Int16),
