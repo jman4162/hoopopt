@@ -87,3 +87,72 @@ def test_load_yaml(tmp_path) -> None:  # type: ignore[no-untyped-def]
     evil.write_text("!!python/object/apply:os.system ['true']\n")
     with pytest.raises(RuleSetError):
         load_ruleset(evil)
+
+
+@pytest.mark.parametrize("radius", [float("nan"), float("inf"), True])
+def test_non_finite_zone_radius_rejected(radius: float) -> None:
+    with pytest.raises(RuleSetError):
+        C.with_zones(RadialZone(4, radius))
+
+
+@pytest.mark.parametrize("tol", [float("nan"), float("inf"), -0.1, True])
+def test_bad_boundary_tolerance_rejected(tol: float) -> None:
+    from dataclasses import replace
+
+    with pytest.raises(RuleSetError):
+        replace(C, boundary_tolerance_ft=tol)
+
+
+@pytest.mark.parametrize("points", [4.5, True])
+def test_non_integer_zone_points_rejected(points: int) -> None:
+    with pytest.raises(RuleSetError):
+        C.with_zones(RadialZone(points, 32.0))
+
+
+def _yaml(tmp_path, body: str):  # type: ignore[no-untyped-def]
+    f = tmp_path / "r.yaml"
+    f.write_text("base: nba_2025_26\n" + body)
+    return f
+
+
+@pytest.mark.parametrize(
+    "zones",
+    [
+        "[{points: 4.7, radius_ft: 32.0}]",  # would truncate to 4
+        "[{points: true, radius_ft: 32.0}]",
+        "[{points: '4', radius_ft: 32.0}]",
+        "[{points: 4, radius_ft: .nan}]",
+        "[{points: 4, radius_ft: .inf}]",
+        "[{points: 4, radius_ft: yes}]",
+    ],
+)
+def test_load_rejects_bad_zone_values(tmp_path, zones: str) -> None:  # type: ignore[no-untyped-def]
+    with pytest.raises(RuleSetError):
+        load_ruleset(_yaml(tmp_path, f"zones: {zones}\n"))
+
+
+@pytest.mark.parametrize("tol", [".nan", ".inf", "-0.5", "true", "'0.5'"])
+def test_load_rejects_bad_tolerance(tmp_path, tol: str) -> None:  # type: ignore[no-untyped-def]
+    with pytest.raises(RuleSetError):
+        load_ruleset(_yaml(tmp_path, f"zones: []\nboundary_tolerance_ft: {tol}\n"))
+
+
+def test_load_accepts_whole_float_points(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    r = load_ruleset(_yaml(tmp_path, "zones: [{points: 4.0, radius_ft: 32}]\n"))
+    assert r.zones == (RadialZone(4, 32.0),) and isinstance(r.zones[0].points, int)
+
+
+def test_load_without_id_derives_it_from_zones(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    r = load_ruleset(
+        _yaml(tmp_path, "zones: [{points: 4, radius_ft: 32.0}, {points: 5, radius_ft: 36.5}]\n")
+    )
+    assert r.id == "nba_2025_26+4pt32+5pt36.5"
+    assert r.id == C.with_zones(*r.zones).id
+    assert load_ruleset(_yaml(tmp_path, "zones: []\n")).id == "nba_2025_26"
+    named = load_ruleset(_yaml(tmp_path, "id: mine\nzones: [{points: 4, radius_ft: 32.0}]\n"))
+    assert named.id == "mine"
+
+
+def test_load_rejects_control_id_with_zones(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    with pytest.raises(RuleSetError, match="control id"):
+        load_ruleset(_yaml(tmp_path, "id: nba_2025_26\nzones: [{points: 4, radius_ft: 32.0}]\n"))
