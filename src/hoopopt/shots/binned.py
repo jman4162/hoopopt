@@ -12,7 +12,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.stats import beta as beta_dist
 
-_EDGE_EPS = 1e-9
+EDGE_EPS = 1e-9
 
 
 @dataclass(frozen=True)
@@ -63,7 +63,7 @@ def _bin_index(
         raise ValueError("distance_ft contains NaN or infinite values")
     if np.any(distance_ft < 0):
         raise ValueError("distance_ft contains negative values")
-    idx = np.floor(distance_ft / bin_width_ft + _EDGE_EPS).astype(np.int64)
+    idx = np.floor(distance_ft / bin_width_ft + EDGE_EPS).astype(np.int64)
     return np.minimum(idx, n_regular)
 
 
@@ -198,7 +198,7 @@ def support_limit_ft(table: BinTable, *, start_ft: float) -> float | None:
     bin is never included.
     """
     width = float(table.upper_ft[0] - table.lower_ft[0])
-    i = int(np.floor(start_ft / width + _EDGE_EPS))
+    i = int(np.floor(start_ft / width + EDGE_EPS))
     last_regular = len(table.lower_ft) - 2
     if i < 0 or i > last_regular or not table.supported[i]:
         return None

@@ -19,7 +19,7 @@ from hoopopt.data.adapters import read_shots
 from hoopopt.data.normalize import add_strata, filter_valid, to_shot_arrays
 from hoopopt.data.provenance import PINNED_FILES, verify_file
 from hoopopt.geometry import NBA_COURT
-from hoopopt.shots.binned import _EDGE_EPS, fit_bins, support_limit_ft
+from hoopopt.shots.binned import EDGE_EPS, fit_bins, support_limit_ft
 from hoopopt.shots.selection import shooter_concentration, top_share
 from hoopopt.types import ShotArrays
 
@@ -41,7 +41,7 @@ def _load(raw_dir: Path, source: str) -> ShotArrays:
 
 
 def _floor_ft(distance_ft: Any) -> Any:
-    return np.floor(np.asarray(distance_ft) + _EDGE_EPS).astype(np.int64)
+    return np.floor(np.asarray(distance_ft) + EDGE_EPS).astype(np.int64)
 
 
 def _season_summary(shots: ShotArrays) -> dict[str, Any]:

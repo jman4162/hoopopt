@@ -123,7 +123,7 @@ def data_cliff_figure(
         edges,
         color=PALETTE["vermillion"],
         linewidth=1.6,
-        label="Period-end heaves",
+        label="Period-end (≤3 s left)",
     )
     top.set_yscale("log")
     top.set_ylabel("Attempts per 1 ft bin (log scale)")
@@ -159,7 +159,7 @@ def data_cliff_figure(
         top.text(
             (support_limit_ft + xlim_ft[1]) / 2,
             0.62,
-            "below minimum support",
+            "normal play below minimum support",
             transform=top.get_xaxis_transform(),
             ha="center",
             va="bottom",
@@ -282,7 +282,7 @@ def court_figure(
         ax.text(
             -hw + 1.0,
             y_max_ft - 1.0,
-            f"Hatched: beyond {support_limit_ft:g} ft, below minimum support",
+            f"Hatched: beyond {support_limit_ft:g} ft, normal play below minimum support",
             ha="left",
             va="top",
             fontsize=8.5,

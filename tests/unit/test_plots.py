@@ -43,7 +43,7 @@ def test_data_cliff() -> None:
     a, b = fig.axes[:2]
     assert a.get_yscale() == "log" and "attempts" in a.get_ylabel().lower()
     assert "make" in b.get_ylabel().lower()
-    assert any("below minimum support" in t.get_text() for t in a.texts + b.texts)
+    assert any("normal play below minimum support" in t.get_text() for t in a.texts + b.texts)
 
 
 def test_data_cliff_draws_nothing_at_empty_bins() -> None:
