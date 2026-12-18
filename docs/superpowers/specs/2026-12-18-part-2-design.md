@@ -72,6 +72,10 @@ synthetic shots one fit took 0.05 s. The unused scikit-learn extra goes away.
 
 ## Stage B: late-game solver
 
+Amendment 2 in `experiments/multi_point/preregistration.md` now governs this stage. Where the two
+differ, the amendment holds. It adds `shotdetail` for shot locations, lets only trailing defenses
+foul in the main run, and checks the solver to within 0.5 points of 100,000 simulated games.
+
 - Amendment 2 goes public before any win or loss is tabulated. Rates use 2020-21 to 2023-24. The
   test uses 2024-25, once.
 - Data: `pbpstats` (possessions) and `nbastats` (final scores and free throws) from the pinned
