@@ -10,6 +10,7 @@ from scipy.interpolate import CubicSpline
 from scipy.optimize import minimize
 
 from hoopopt.data.synthetic import synthetic_shots, true_make_probability
+from hoopopt.rulesets.nba import nba_2025_26
 from hoopopt.shots.adjusted import (
     ARC_FT,
     CORNER_BREAK_Y_FT,
@@ -54,6 +55,10 @@ def test_constants() -> None:
     assert DEFAULT_KNOTS_FT == (23.75, 25.5, 27.5, 30.0, 34.0)
     assert (ARC_FT, SLOPE_CENTER_FT) == (23.75, 27.0)
     assert pytest.approx(8.9477, abs=1e-4) == CORNER_BREAK_Y_FT
+
+
+def test_corner_break_matches_the_control_rules() -> None:
+    assert nba_2025_26().three_point.corner_y_ft == CORNER_BREAK_Y_FT
 
 
 def test_corner_three_includes_the_break_point() -> None:

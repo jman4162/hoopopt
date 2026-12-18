@@ -3,7 +3,8 @@
 ``logit P(make) = intercept + s(distance) + corner + player``, where ``s`` is a natural cubic
 spline in shot distance and ``player`` is one intercept per player, shrunk toward zero by a
 normal penalty. A distance slope per player can be added, shrunk the same way. Distances are
-in feet from the rim center, coefficients are in log-odds and rates are probabilities.
+in feet from the rim center, coefficients are on the log-odds scale and rates are
+probabilities.
 """
 
 from __future__ import annotations
@@ -37,16 +38,18 @@ def natural_spline_basis(x: ArrayLike, knots: Sequence[float]) -> NDArray[np.flo
     """Natural cubic spline basis at ``x``, both in feet.
 
     Returns shape ``(*x.shape, len(knots) - 1)``, so ``(n, len(knots) - 1)`` for ``n``
-    distances. There is no intercept column. The first column is ``x - knots[0]`` and the rest
-    are truncated cubics combined so that every column is linear outside the end knots. All
-    columns are 0 at the first knot and are in feet: the cubics are divided by the squared
-    distance between the end knots.
+    distances. There is no intercept column. The first column is ``x - knots[0]``, in feet. The
+    rest are truncated cubics combined so that every column is linear outside the end knots.
+    They are dimensionless: each cubic is divided by the squared distance between the end
+    knots and by the distance from its knot to the last one. All columns are 0 at the first
+    knot.
     """
     k = _checked_knots(knots)
     t = np.asarray(x, dtype=np.float64)[..., None] - k
     plus = np.maximum(t, 0.0)
     cubes = plus * plus * plus / (k[-1] - k[0]) ** 2
-    # d[i] is linear beyond the last knot, and so is each difference with the last d.
+    # Beyond the last knot the cubic terms cancel in d[i], which leaves a quadratic with the same
+    # leading coefficient for every i. The difference from the last d is therefore linear there.
     d = (cubes[..., :-1] - cubes[..., -1:]) / (k[-1] - k[:-1])
     curved = d[..., :-1] - d[..., -1:]
     return np.concatenate([t[..., :1], curved], axis=-1)
@@ -81,11 +84,13 @@ def _player_codes(player: ArrayLike, *, lowest: int, n_players: int) -> NDArray[
 
 @dataclass(frozen=True)
 class AdjustedFit:
-    """Fitted coefficients, in log-odds.
+    """Fitted coefficients, on the log-odds scale.
 
-    ``beta`` holds the intercept, one value per spline column (log-odds per ft) and the corner
-    term. ``player_intercept`` and ``player_slope`` have one value per player; the slope is in
-    log-odds per ft about ``SLOPE_CENTER_FT`` and is all zeros when the fit has no slopes.
+    ``beta`` holds the intercept, one value per spline column and the corner term. ``beta[1]``
+    goes with the linear spline column and is in log-odds per ft; every other entry is in
+    log-odds. ``player_intercept`` (log-odds) and ``player_slope`` have one value per player;
+    the slope is in log-odds per ft about ``SLOPE_CENTER_FT`` and is all zeros when the fit has
+    no slopes.
     ``sd`` (log-odds) and ``sd_slope`` (log-odds per ft) are the penalties' standard
     deviations. ``n_iter`` is the number of Newton steps taken.
     """
