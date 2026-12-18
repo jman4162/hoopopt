@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import io
 from pathlib import Path
 from typing import Any
 
 import polars as pl
 import pytest
 
-from hoopopt.data.adapters import read_domsamangy, read_nba_shotdetail, read_shots
+from hoopopt.data.adapters import _read_csv_bytes, read_domsamangy, read_nba_shotdetail, read_shots
 
 KEY = ["game_id", "period", "period_seconds_left", "shooter_id", "made", "official_points"]
 
@@ -69,3 +70,32 @@ def test_sources_agree_for_2024_25(require_raw: Any) -> None:
         assert diff["game_id"][0] == "nba:0022401194"
         assert diff["period_seconds_left"][0] == 117
         assert diff["shooter_id"][0] == "nba:1642285"
+
+
+def _scaled_copy(tmp_path: Path) -> Path:
+    """Rewrite the fixture the way NBA_2021/NBA_2022 store it: LOC_X/LOC_Y shrunk 10x."""
+    df = pl.read_csv(Path("tests/fixtures/domsamangy_small.csv"), infer_schema_length=0)
+    x = df["LOC_X"].cast(pl.Float64) / 10
+    y = df["LOC_Y"].cast(pl.Float64) / 10 + 5.25
+    out = tmp_path / "NBA_2021_Shots.csv"
+    df.with_columns(x.alias("LOC_X"), y.alias("LOC_Y")).write_csv(out)
+    return out
+
+
+def test_domsamangy_detects_ten_times_smaller_coordinates(tmp_path: Path) -> None:
+    normal = read_domsamangy(Path("tests/fixtures/domsamangy_small.csv"))
+    scaled = read_domsamangy(_scaled_copy(tmp_path))
+    assert _canon(scaled).equals(_canon(normal))
+    assert set(scaled["source_units"]) == {"ft_baseline_origin_mirrored_x_div10"}
+
+
+@pytest.mark.data
+def test_domsamangy_distance_column_matches_for_every_season(require_raw: Any) -> None:
+    import numpy as np
+
+    for yr in range(2021, 2026):
+        (p,) = require_raw(f"domsamangy/NBA_{yr}_Shots.csv.zip")
+        df = read_domsamangy(p)
+        raw = pl.read_csv(io.BytesIO(_read_csv_bytes(p)), infer_schema_length=0)
+        floors = np.floor(df["distance_ft"].to_numpy() + 1e-9)
+        assert (floors == raw["SHOT_DISTANCE"].cast(pl.Float64).to_numpy()).all(), yr
