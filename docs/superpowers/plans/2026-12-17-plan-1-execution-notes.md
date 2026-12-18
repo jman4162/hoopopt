@@ -1,6 +1,6 @@
 # Plan 1 execution notes: rulings and deferred minors
 
-Plan: 2026-12-17-plan-1-foundation-and-shot-data.md. This file keeps the decisions the controller made during subagent-driven execution and the minor review findings left open, copied from the execution ledger before it was deleted. Items marked in the final section were fixed by the final review's fix wave (main 94dccf2..8c319b3).
+Plan: 2026-12-17-plan-1-foundation-and-shot-data.md. This file keeps the decisions the controller made during subagent-driven execution and the minor review findings left open, copied from the execution ledger before it was deleted. Items marked in the final section were fixed by the final review's fix wave (main 69e353a..2a893cf).
 
 ## Rulings
 
