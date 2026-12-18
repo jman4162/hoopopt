@@ -2,15 +2,17 @@
 
 The rules are "Amendment 1" of preregistration.md, with its "Recovery check". The script
 
-1. stops unless both of those commits are on origin/main, and unless the raw nba_data files
-   for 2020-21 to 2024-25 match their pinned checksums;
+1. refuses to run if this is a git checkout with an origin/main branch and either of those
+   commits is missing from it. Without that branch, as in a downloaded archive, it prints a
+   note and goes on. It also stops if a raw nba_data file for 2020-21 to 2024-25 is missing or
+   does not match its pinned checksum;
 2. checks every set of shots it will fit (support limits, knots, hold-out bands) before the
    first fit;
 3. fits the model to the training seasons, 2020-21 to 2023-24, and applies the line rule with
    a bootstrap of 1,000 draws that resample whole games;
 4. runs the recovery check, the sensitivity runs and the one scoring of the 2024-25 hold-out;
-5. compares every result with part2_numbers.json, exits with an error on the first one that
-   differs, and only then draws the two figures.
+5. compares every result with part2_numbers.json and exits with an error on the first one that
+   differs. Only then does it print the results and draw the two figures.
 
 With --update-numbers, step 5 writes the file instead of comparing.
 
@@ -1022,7 +1024,7 @@ def sensitivity_runs(data: Shots, main: MainRun) -> Numbers:
 
 @contextlib.contextmanager
 def stage(name: str) -> Iterator[None]:
-    """Print how long a part of the run took. Results are printed at the end."""
+    """Print how long a part of the run took. Results print once they are saved or checked."""
     start = time.perf_counter()
     yield
     print(f"  {time.perf_counter() - start:6.1f} s  {name}", flush=True)
@@ -1155,10 +1157,15 @@ def describe(numbers: Numbers) -> str:
     out += [f"  {held['verdict']}", "\nSensitivity runs"]
     for name, row in sensitivity.items():
         farthest = row["farthest_radius_ft"]
+        chosen = ""
+        if "chosen_sd_slope" in row:
+            chosen = f"; chosen slope sd {row['chosen_sd_slope']:g} per ft"
+            if row["chosen_sd_slope"] == 0:
+                chosen += ", same as the main run"
         out.append(
             f"  {name}: {_line_summary(row['line'], farthest)}; margin at {farthest:g} ft, "
             f"alpha {row['alpha']}: {_interval_summary(row['margin_pct_points'])}; "
-            f"e_ref {_interval_summary(row['e_ref'], '.4f')}"
+            f"e_ref {_interval_summary(row['e_ref'], '.4f')}{chosen}"
         )
     return "\n".join(out)
 
@@ -1237,7 +1244,7 @@ def render(out_dir: Path, main: MainRun) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    """Parse the options, run everything, check or write the numbers, then draw the figures."""
+    """Run everything, check or write the numbers, then print them and draw the figures."""
     ap = argparse.ArgumentParser(description="Run part 2's calibration and check its numbers.")
     ap.add_argument("--raw-dir", type=Path, default=REPO / "data" / "raw")
     ap.add_argument("--out-dir", type=Path, default=REPO / "runs" / "part2")
@@ -1253,11 +1260,11 @@ def main(argv: Sequence[str] | None = None) -> None:
         data = load_fit_shots(args.raw_dir)
     check_designs(data)
     results = run_all(data, args.n_boot)
-    print(describe(results.numbers))
     if args.update_numbers:
         write_numbers(results.numbers)
     else:
         check_numbers(results.numbers, json.loads(NUMBERS.read_text()))
+    print(describe(results.numbers))
     render(args.out_dir, results.main)
 
 

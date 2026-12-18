@@ -363,6 +363,37 @@ def test_numbers_are_saved_before_the_figures_are_drawn(
     assert (tmp_path / "numbers.json").read_text() == done.text
 
 
+def test_results_print_only_after_they_are_saved_or_checked(
+    part2: ModuleType,
+    raw: RawFiles,
+    done: Any,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pinned = tmp_path / "numbers.json"
+    options = ["--raw-dir", str(raw.folder), "--out-dir", str(tmp_path / "out")]
+
+    def in_order(printed: str, *parts: str) -> bool:
+        places = [printed.index(part) for part in parts]
+        return places == sorted(places)
+
+    with _synthetic_setup(part2, raw, pinned) as patch:
+        patch.setattr(part2, "run_all", lambda data, n_boot: done.results)
+        part2.main([*options, "--update-numbers"])
+        assert in_order(capsys.readouterr().out, "wrote numbers.json", "Fitted: ", "R1: ", ".webp")
+        part2.main(options)
+        assert in_order(capsys.readouterr().out, "values match", "Fitted: ", "R1: ", ".webp")
+
+        wrong = json.loads(done.text)
+        wrong["bootstrap"]["r1"]["share_beyond"] += 0.1
+        pinned.write_text(json.dumps(wrong))
+        with pytest.raises(SystemExit, match="CHECK FAILED"):
+            part2.main(options)
+        printed = capsys.readouterr().out
+        assert "hold-out: " in printed  # the run got as far as the checks of the designs
+        assert "Fitted: " not in printed and "R1: " not in printed
+
+
 def test_a_missing_number_file_stops_the_script_before_any_work(
     part2: ModuleType, raw: RawFiles, tmp_path: Path
 ) -> None:
@@ -644,6 +675,13 @@ def test_fewer_draws_skip_the_bootstrap_values_and_say_so(
     assert "skipped the pinned bootstrap values" not in done.printed
 
 
+def test_the_script_runs_the_registered_numbers_of_draws_simulations_and_folds(
+    part2: ModuleType,
+) -> None:
+    # Outside `_synthetic_setup`, so these are the values in the script itself.
+    assert (part2.N_BOOT, part2.N_SIM, part2.N_FOLDS) == (1000, 200, 5)
+
+
 def test_every_random_step_gets_the_seed_and_every_bootstrap_the_same_draws(done: Any) -> None:
     random_steps = [(n, k) for n, _, k in done.calls if not n.endswith("_figure")]
     assert {n for n, _ in random_steps} == set(SPIED[:7])
@@ -774,6 +812,32 @@ def test_sensitivity_bootstraps_use_the_right_shots_clusters_and_penalties(done:
     assert [rows[f"3_period_end_{s}_s"]["farthest_radius_ft"] for s in (2, 5)] == [33.0, 33.0]
     (slope_cv,) = [k for n, _, k in done.calls if n == "choose_sd_slope"]
     assert slope_cv["sd"] == sd
+
+
+def test_the_slope_run_prints_the_slope_sd_it_chose(part2: ModuleType, done: Any) -> None:
+    def printed_row(numbers: Any) -> str:
+        lines = part2.describe(numbers).splitlines()
+        (row,) = [line for line in lines if line.startswith("  2_player_slopes: ")]
+        return row
+
+    numbers = json.loads(done.text)
+    slopes = numbers["bootstrap"]["sensitivity"]["2_player_slopes"]
+    slopes["chosen_sd_slope"] = 0.03
+    assert "slope sd 0.03 per ft" in printed_row(numbers)
+    assert "same as the main run" not in printed_row(numbers)
+    slopes["chosen_sd_slope"] = 0.0
+    assert "slope sd 0 per ft, same as the main run" in printed_row(numbers)
+
+
+def test_a_slope_sd_of_zero_gives_the_main_run(part2: ModuleType, done: Any) -> None:
+    main = done.results.main
+    sd = main.point.cv.best
+    curves, draws = part2.refit_run(main.point.fitted, sd=sd, sd_slope=0.0, n_boot=main.n_boot)
+    row = part2.plain(part2.sensitivity_row(curves, draws))
+    boot = done.numbers["bootstrap"]
+    assert row["line"] == boot["lines"]["0.9"]
+    assert row["e_ref"] == boot["median"]["e_ref"]
+    assert row["margin_pct_points"] == boot["median"]["by_radius"]["33"]["margin_pct_points"]["0.9"]
 
 
 def _draw_weights(
