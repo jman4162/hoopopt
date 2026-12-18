@@ -103,8 +103,18 @@ def data_cliff_figure(
     lines_ft: Sequence[float] = (23.75, 30.0, 32.0, 36.0, 40.0),
     xlim_ft: tuple[float, float] = (22.0, 51.0),
     support_limit_ft: float | None = None,
+    period_end_s: float = 3.0,
 ) -> Figure:
-    """Attempts (log scale) and smoothed make rate by distance, normal play vs period-end."""
+    """Attempts (log scale) and smoothed make rate by distance, normal play vs period-end.
+
+    Both tables must share bin edges. ``period_end_s`` is the cutoff the period-end table
+    was built with (``add_strata(period_end_s=...)``); it is used only in the legend label.
+    """
+    if not (
+        np.array_equal(normal.lower_ft, period_end.lower_ft)
+        and np.array_equal(normal.upper_ft, period_end.upper_ft)
+    ):
+        raise ValueError("normal and period_end tables must have the same bin edges")
     fig = _new_figure(figsize=(8.0, 6.4))
     top, bottom = fig.subplots(2, 1, sharex=True, gridspec_kw={"height_ratios": [1, 1.2]})
     sl = _regular(normal)
@@ -123,7 +133,7 @@ def data_cliff_figure(
         edges,
         color=PALETTE["vermillion"],
         linewidth=1.6,
-        label="Period-end (≤3 s left)",
+        label=f"Period-end (≤{period_end_s:g} s left)",
     )
     top.set_yscale("log")
     top.set_ylabel("Attempts per 1 ft bin (log scale)")

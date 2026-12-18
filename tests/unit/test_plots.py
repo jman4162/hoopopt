@@ -46,6 +46,28 @@ def test_data_cliff() -> None:
     assert any("normal play below minimum support" in t.get_text() for t in a.texts + b.texts)
 
 
+def test_data_cliff_legend_uses_period_end_cutoff() -> None:
+    labels = [t.get_text() for t in _cliff().axes[0].get_legend().get_texts()]
+    assert labels == ["Normal play", "Period-end (≤3 s left)"]
+    pe = S.period_end
+    fig = data_cliff_figure(
+        fit_bins(S.distance_ft[~pe], S.made[~pe]),
+        fit_bins(S.distance_ft[pe], S.made[pe]),
+        period_end_s=5,
+    )
+    labels = [t.get_text() for t in fig.axes[0].get_legend().get_texts()]
+    assert labels[1] == "Period-end (≤5 s left)"
+
+
+def test_data_cliff_rejects_mismatched_bin_edges() -> None:
+    pe = S.period_end
+    normal = fit_bins(S.distance_ft[~pe], S.made[~pe])
+    with pytest.raises(ValueError, match="bin edges"):
+        data_cliff_figure(normal, fit_bins(S.distance_ft[pe], S.made[pe], max_ft=40.0))
+    with pytest.raises(ValueError, match="bin edges"):
+        data_cliff_figure(normal, fit_bins(S.distance_ft[pe], S.made[pe], bin_width_ft=2.0))
+
+
 def test_data_cliff_draws_nothing_at_empty_bins() -> None:
     pe = S.period_end
     normal = fit_bins(S.distance_ft[~pe], S.made[~pe])
