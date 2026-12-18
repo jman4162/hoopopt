@@ -15,10 +15,18 @@ from hoopopt.shots.adjusted import (
     ARC_FT,
     CORNER_BREAK_Y_FT,
     DEFAULT_KNOTS_FT,
+    SD_GRID,
+    SD_SLOPE_GRID,
     SLOPE_CENTER_FT,
     AdjustedDesign,
+    CvResult,
+    choose_sd,
+    choose_sd_slope,
     corner_three,
+    game_folds,
     natural_spline_basis,
+    reference_intercept,
+    weighted_quantile,
 )
 
 
@@ -313,3 +321,193 @@ def test_rejects_bad_input() -> None:
     other = s.design(n_players=13).fit(s.made, sd=0.3)
     with pytest.raises(ValueError, match="start"):
         design.fit(s.made, sd=0.3, start=other)
+
+
+def _cv_data(skill_sd: float, n_games: int = 1500, n_shooters: int = 150, seed: int = 3) -> Any:
+    s = synthetic_shots(
+        n_games=n_games, shots_per_game=40, n_shooters=n_shooters, skill_sd=skill_sd, seed=seed
+    )
+    use = s.is_three & (s.distance_ft < 34.0)
+    return (
+        s.distance_ft[use],
+        corner_three(s.y_ft[use]),
+        s.made[use],
+        s.shooter[use],
+        s.game[use],
+    )
+
+
+def test_grids() -> None:
+    assert SD_GRID == (0.05, 0.1, 0.15, 0.2, 0.3, 0.5)
+    assert SD_SLOPE_GRID == (0.0, 0.01, 0.02, 0.03, 0.05)
+
+
+def test_weighted_quantile_hand_cases() -> None:
+    assert weighted_quantile([3.0, 1.0, 2.0], [1, 1, 2], 0.5) == 2.0
+    assert weighted_quantile([1.0, 2.0], [1, 1], 0.5) == 1.0  # the share reaches one half at 1.0
+    assert weighted_quantile([1.0, 9.0], [1, 0], 0.9) == 1.0
+    assert weighted_quantile([5.0, 1.0, 9.0], [1, 1, 1], 1.0) == 9.0
+    assert weighted_quantile([4.0], [2.5], 0.01) == 4.0
+    assert weighted_quantile([0.0, 9.0, 3.0], [0, 1, 1], 0.1) == 3.0  # zero weight is never chosen
+
+
+def test_weighted_quantile_counts_a_rounding_tie_as_reached() -> None:
+    # Cumulative sums of 0.1 are 0.1, 0.2, 0.30000000000000004: still the third value at q = 0.3.
+    assert weighted_quantile(np.arange(10.0), np.full(10, 0.1), 0.3) == 2.0
+    assert weighted_quantile(np.arange(10.0), np.full(10, 0.1), 0.7) == 6.0
+    assert weighted_quantile(np.arange(10.0), np.full(10, 0.1), 0.9) == 8.0
+    assert weighted_quantile(np.arange(3.0), [1 / 3, 1 / 3, 1 / 3], 2 / 3) == 1.0
+
+
+def test_weighted_quantile_rejects_bad_input() -> None:
+    with pytest.raises(ValueError, match="NaN"):
+        weighted_quantile([1.0, math.nan], [1, 1], 0.5)
+    with pytest.raises(ValueError, match="weights"):
+        weighted_quantile([1.0, 2.0], [1, -1], 0.5)
+    with pytest.raises(ValueError, match="weights"):
+        weighted_quantile([1.0, 2.0], [0, 0], 0.5)
+    with pytest.raises(ValueError, match="weights"):
+        weighted_quantile([1.0, 2.0], [1, math.nan], 0.5)
+    for q in (0.0, -0.1, 1.1, math.nan):
+        with pytest.raises(ValueError, match="q"):
+            weighted_quantile([1.0, 2.0], [1, 1], q)
+    with pytest.raises(ValueError, match="same length"):
+        weighted_quantile([1.0, 2.0], [1], 0.5)
+
+
+def test_reference_intercept_weights_players_by_attempts() -> None:
+    s = _shots()
+    fit = s.design().fit(s.made, sd=0.3)
+    counts = np.bincount(s.player, minlength=12)
+    ref = reference_intercept(fit, counts, 0.5)
+    assert ref in fit.player_intercept
+    below = counts[fit.player_intercept <= ref].sum() / counts.sum()
+    strictly_below = counts[fit.player_intercept < ref].sum() / counts.sum()
+    assert below >= 0.5 > strictly_below
+    one_player = np.zeros(12)
+    one_player[7] = 5
+    assert reference_intercept(fit, one_player, 0.9) == fit.player_intercept[7]
+
+
+def test_folds_keep_games_whole_and_are_reproducible() -> None:
+    game = np.repeat(
+        np.array([10, 3, 8, 5, 1, 7, 2, 9, 4, 6, 0]), [3, 5, 1, 4, 2, 6, 3, 2, 5, 4, 1]
+    )
+    folds = game_folds(game, n_folds=4, seed=7)
+    assert folds.shape == game.shape and folds.dtype == np.int64
+    for g in np.unique(game):
+        assert len(np.unique(folds[game == g])) == 1
+    per_fold = np.bincount(folds[np.unique(game, return_index=True)[1]], minlength=4)
+    assert per_fold.tolist() == [3, 3, 3, 2]  # 11 games dealt round-robin
+    np.testing.assert_array_equal(folds, game_folds(game, n_folds=4, seed=7))
+    assert not np.array_equal(folds, game_folds(game, n_folds=4, seed=8))
+    # The deal depends on the game labels, not on the row order.
+    order = np.random.default_rng(0).permutation(len(game))
+    np.testing.assert_array_equal(game_folds(game[order], n_folds=4, seed=7), folds[order])
+    # String labels fold the same way as the sorted integers they stand for.
+    labels = np.array([f"g{g:02d}" for g in game])
+    np.testing.assert_array_equal(game_folds(labels, n_folds=4, seed=7), folds)
+
+
+def test_folds_reject_bad_input() -> None:
+    game = np.repeat(np.arange(6), 3)
+    with pytest.raises(ValueError, match="n_folds"):
+        game_folds(game, n_folds=1, seed=0)
+    with pytest.raises(ValueError, match="n_folds"):
+        game_folds(game, n_folds=7, seed=0)
+    with pytest.raises(ValueError, match="game"):
+        game_folds(game.reshape(2, 9), n_folds=3, seed=0)
+
+
+def test_cv_picks_small_sd_without_skill_and_larger_sd_with_it() -> None:
+    flat = choose_sd(*_cv_data(0.0), n_players=150, seed=1)
+    skilled = choose_sd(*_cv_data(0.4), n_players=150, seed=1)
+    assert isinstance(flat, CvResult) and flat.grid == SD_GRID and len(flat.log_loss) == 6
+    assert flat.best <= 0.1
+    assert skilled.best >= 0.3
+    assert flat.best in flat.grid
+    assert skilled.log_loss[skilled.grid.index(skilled.best)] == min(skilled.log_loss)
+    assert all(0.3 < v < 0.8 for v in skilled.log_loss)
+
+
+def test_cv_slope_choice_follows_the_true_slope_spread() -> None:
+    # Every player has a distance slope in the data when slope_sd > 0.
+    flat = choose_sd_slope(*_cv_data(0.0, seed=4), n_players=150, sd=0.05, seed=1)
+    assert isinstance(flat, CvResult) and flat.grid == SD_SLOPE_GRID and len(flat.log_loss) == 5
+    assert flat.best in SD_SLOPE_GRID
+    assert flat.log_loss[0] <= flat.log_loss[-1] + 1e-3  # no slopes in the data: 0 is not worse
+
+
+def test_cv_slope_grid_zero_means_no_slopes(monkeypatch: pytest.MonkeyPatch) -> None:
+    import hoopopt.shots.adjusted as mod
+
+    seen: list[tuple[float, float]] = []
+    real = mod._pooled_log_loss
+
+    def spy(design: Any, made: Any, folds: Any, *, sd: float, sd_slope: float) -> float:
+        seen.append((sd, sd_slope))
+        return float(real(design, made, folds, sd=sd, sd_slope=sd_slope))
+
+    monkeypatch.setattr(mod, "_pooled_log_loss", spy)
+    choose_sd_slope(*_cv_data(0.2, n_games=400), n_players=150, sd=0.2, grid=(0.0, 0.02), seed=1)
+    assert seen == [(0.2, 0.0), (0.2, 0.02)]
+
+
+def test_ties_go_to_the_smaller_sd(monkeypatch: pytest.MonkeyPatch) -> None:
+    import hoopopt.shots.adjusted as mod
+
+    monkeypatch.setattr(mod, "_pooled_log_loss", lambda *a, **k: 0.5)
+    data = _cv_data(0.0, n_games=300)
+    assert choose_sd(*data, n_players=150, seed=1).best == 0.05
+    # A grid given out of order still returns its smallest tied value.
+    assert choose_sd(*data, n_players=150, grid=(0.3, 0.1, 0.2), seed=1).best == 0.1
+    assert choose_sd_slope(*data, n_players=150, sd=0.2, seed=1).best == 0.0
+    # A strictly lower loss at a larger value still wins.
+    monkeypatch.setattr(mod, "_pooled_log_loss", lambda d, m, f, *, sd, sd_slope: 1.0 - sd)
+    assert choose_sd(*data, n_players=150, seed=1).best == 0.5
+
+
+def test_cv_pools_held_out_loss_over_shots_not_folds() -> None:
+    d, c, m, p, g = _cv_data(0.3, n_games=300)
+    result = choose_sd(d, c, m, p, g, n_players=150, grid=(0.2,), n_folds=3, seed=9)
+    folds = game_folds(g, n_folds=3, seed=9)
+    design = AdjustedDesign(d, c, p, n_players=150)
+    total = 0.0
+    for k in range(3):
+        fit = design.fit(m, sd=0.2, weight=(folds != k).astype(np.float64))
+        q = np.clip(fit.predict(d[folds == k], c[folds == k], p[folds == k]), 1e-15, 1 - 1e-15)
+        y = m[folds == k]
+        total -= float(np.sum(np.where(y, np.log(q), np.log1p(-q))))
+    assert result.log_loss[0] == pytest.approx(total / len(m), abs=1e-12)
+
+
+def test_cv_handles_a_player_seen_in_one_fold_only() -> None:
+    d, c, m, p, g = _cv_data(0.3, n_games=300)
+    # Player 149 shoots in a single game, so in the fold that holds it out it has no fitting shots.
+    p = p.copy()
+    p[p == 149] = 0
+    p[np.flatnonzero(g == g[0])[:3]] = 149
+    folds = game_folds(g, n_folds=5, seed=2)
+    assert len(np.unique(folds[p == 149])) == 1
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        result = choose_sd(d, c, m, p, g, n_players=150, n_folds=5, seed=2)
+    assert np.isfinite(result.log_loss).all()
+    # A player code with no shots at all is fine too.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        choose_sd(d, c, m, p, g, n_players=160, grid=(0.2,), seed=2)
+
+
+def test_cv_rejects_bad_input() -> None:
+    d, c, m, p, g = _cv_data(0.0, n_games=300)
+    with pytest.raises(ValueError, match="grid"):
+        choose_sd(d, c, m, p, g, n_players=150, grid=(), seed=1)
+    with pytest.raises(ValueError, match="sd"):
+        choose_sd(d, c, m, p, g, n_players=150, grid=(0.0, 0.1), seed=1)
+    with pytest.raises(ValueError, match="grid"):
+        choose_sd_slope(d, c, m, p, g, n_players=150, sd=0.1, grid=(-0.01,), seed=1)
+    with pytest.raises(ValueError, match="equal length"):
+        choose_sd(d, c, m, p, g[:-1], n_players=150, seed=1)
+    with pytest.raises(ValueError, match="equal length"):
+        choose_sd(d, c, m[:-1], p, g, n_players=150, seed=1)

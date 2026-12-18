@@ -10,7 +10,7 @@ probabilities.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -21,10 +21,14 @@ ARC_FT = 23.75
 CORNER_BREAK_Y_FT = math.sqrt(23.75**2 - 22.0**2)
 DEFAULT_KNOTS_FT = (23.75, 25.5, 27.5, 30.0, 34.0)
 SLOPE_CENTER_FT = 27.0
+SD_GRID = (0.05, 0.1, 0.15, 0.2, 0.3, 0.5)  # player intercept sd, log-odds
+SD_SLOPE_GRID = (0.0, 0.01, 0.02, 0.03, 0.05)  # player slope sd, log-odds per ft
 
 _RANK_TOL = 1e-10  # smallest eigenvalue, relative to the largest, that counts as determined
 _ROUNDING = 1e-12  # relative rise of the objective that is put down to rounding
 _MIN_STEP = 2.0**-40
+_SHARE_TOL = 1e-12  # a cumulative share this close below q is put down to rounding
+_PROB_FLOOR = 1e-15  # held-out probabilities are kept this far from 0 and 1 in the log loss
 
 
 def _checked_knots(knots: Sequence[float]) -> NDArray[np.float64]:
@@ -332,3 +336,187 @@ def _check_determined(gram: NDArray[np.float64]) -> None:
         if eig[0] > _RANK_TOL * eig[-1]:
             return
     raise ValueError("the weighted shots do not determine the intercept, spline and corner terms")
+
+
+def game_folds(game: ArrayLike, *, n_folds: int, seed: int) -> NDArray[np.int64]:
+    """Cross-validation fold, from 0 to ``n_folds - 1``, of each shot; games are never split.
+
+    ``game`` holds one label per shot (integers or strings). The distinct games are sorted,
+    permuted by ``numpy.random.default_rng(seed)`` and dealt round-robin, so fold sizes differ
+    by at most one game. The result depends on the labels, not on the order of the rows.
+    """
+    labels = np.asarray(game)
+    if labels.ndim != 1:
+        raise ValueError("game must be a 1-D array with one label per shot")
+    games, inverse = np.unique(labels, return_inverse=True)
+    if not 2 <= n_folds <= len(games):
+        raise ValueError(f"n_folds must be between 2 and the number of games ({len(games)})")
+    fold_of_game = np.empty(len(games), dtype=np.int64)
+    fold_of_game[np.random.default_rng(seed).permutation(len(games))] = np.arange(len(games))
+    return np.asarray((fold_of_game % n_folds)[inverse.reshape(-1)], dtype=np.int64)
+
+
+@dataclass(frozen=True)
+class CvResult:
+    """Outcome of a cross-validated choice of one shrinkage standard deviation.
+
+    ``best`` is the grid value with the lowest pooled held-out log loss, the smallest value
+    among exact ties. ``grid`` is the values tried, in the order given. ``log_loss`` is, for
+    each, the sum of held-out log losses (natural log) over all folds divided by the number
+    of shots.
+    """
+
+    best: float
+    grid: tuple[float, ...]
+    log_loss: tuple[float, ...]
+
+
+def _pooled_log_loss(
+    design: AdjustedDesign,
+    made: NDArray[np.bool_],
+    folds: NDArray[np.int64],
+    *,
+    sd: float,
+    sd_slope: float,
+) -> float:
+    """Held-out log loss per shot (nats), pooled over folds; every shot counts once."""
+    y = made.astype(np.float64)
+    total = 0.0
+    for k in range(int(np.max(folds)) + 1):
+        held = folds == k
+        fit = design.fit(y, sd=sd, sd_slope=sd_slope, weight=(~held).astype(np.float64))
+        # A player with no weight in the fitting folds has intercept and slope 0 in `fit`.
+        p = fit.predict(design.distance_ft[held], design.corner[held], design.player[held])
+        p = np.clip(p, _PROB_FLOOR, 1.0 - _PROB_FLOOR)
+        total -= float(np.sum(np.where(made[held], np.log(p), np.log1p(-p))))
+    return total / design.n
+
+
+def _cross_validate(
+    distance_ft: ArrayLike,
+    corner: ArrayLike,
+    made: ArrayLike,
+    player: ArrayLike,
+    game: ArrayLike,
+    *,
+    n_players: int,
+    knots_ft: Sequence[float],
+    grid: Sequence[float],
+    n_folds: int,
+    seed: int,
+    score: Callable[[float], tuple[float, float]],
+    what: str,
+) -> CvResult:
+    values = tuple(float(v) for v in grid)
+    if not values:
+        raise ValueError("grid must not be empty")
+    if not all(math.isfinite(v) for v in values):
+        raise ValueError(f"grid values ({what}) must be finite")
+    design = AdjustedDesign(distance_ft, corner, player, n_players=n_players, knots_ft=knots_ft)
+    y = np.asarray(made)
+    labels = np.asarray(game)
+    if y.shape != (design.n,) or labels.shape != (design.n,):
+        raise ValueError("distance_ft, corner, made, player and game must have equal length")
+    if not np.all((y == 0) | (y == 1)):
+        raise ValueError("made must hold only 0 or 1")
+    folds = game_folds(labels, n_folds=n_folds, seed=seed)
+    losses = []
+    for v in values:
+        sd, sd_slope = score(v)
+        losses.append(_pooled_log_loss(design, y.astype(bool), folds, sd=sd, sd_slope=sd_slope))
+    best = min(zip(losses, values, strict=True))[1]
+    return CvResult(best=best, grid=values, log_loss=tuple(losses))
+
+
+def choose_sd(
+    distance_ft: ArrayLike,
+    corner: ArrayLike,
+    made: ArrayLike,
+    player: ArrayLike,
+    game: ArrayLike,
+    *,
+    n_players: int,
+    knots_ft: Sequence[float] = DEFAULT_KNOTS_FT,
+    grid: Sequence[float] = SD_GRID,
+    n_folds: int = 5,
+    seed: int,
+) -> CvResult:
+    """Player-intercept standard deviation (log-odds) with the lowest cross-validated log loss.
+
+    One entry per shot: ``distance_ft`` in feet, ``corner`` flag, ``made`` (0/1), ``player``
+    code from 0 to ``n_players - 1`` and ``game`` label. Folds are whole games
+    (``game_folds``). Each grid value is fit on ``n_folds - 1`` folds with no player slopes and
+    scored on the held-out one; a held-out player with no shots in the fitting folds is
+    predicted with intercept 0. Ties go to the smaller value. Errors from ``AdjustedDesign.fit``
+    (``ValueError`` for undetermined terms, ``RuntimeError`` for separated data) propagate.
+    """
+    if any(not v > 0 for v in grid):
+        raise ValueError("grid values (sd) must be positive")
+    return _cross_validate(
+        distance_ft, corner, made, player, game, n_players=n_players, knots_ft=knots_ft,
+        grid=grid, n_folds=n_folds, seed=seed, score=lambda v: (v, 0.0), what="sd",
+    )  # fmt: skip
+
+
+def choose_sd_slope(
+    distance_ft: ArrayLike,
+    corner: ArrayLike,
+    made: ArrayLike,
+    player: ArrayLike,
+    game: ArrayLike,
+    *,
+    n_players: int,
+    sd: float,
+    knots_ft: Sequence[float] = DEFAULT_KNOTS_FT,
+    grid: Sequence[float] = SD_SLOPE_GRID,
+    n_folds: int = 5,
+    seed: int,
+) -> CvResult:
+    """Player-slope standard deviation (log-odds per ft) with the lowest cross-validated loss.
+
+    Same inputs and rules as ``choose_sd``, with the intercept standard deviation ``sd``
+    (log-odds) held fixed. A grid value of 0 means no slopes. A held-out player with no shots
+    in the fitting folds is predicted with intercept 0 and slope 0.
+    """
+    if any(not v >= 0 for v in grid):
+        raise ValueError("grid values (sd_slope) must be non-negative")
+    return _cross_validate(
+        distance_ft, corner, made, player, game, n_players=n_players, knots_ft=knots_ft,
+        grid=grid, n_folds=n_folds, seed=seed, score=lambda v: (sd, v), what="sd_slope",
+    )  # fmt: skip
+
+
+def weighted_quantile(values: ArrayLike, weights: ArrayLike, q: float) -> float:
+    """Smallest value whose cumulative weight share is at least ``q``.
+
+    ``values`` and ``weights`` have the same length and the same unit as the caller's data
+    (log-odds for player intercepts, attempts for weights). Values with zero weight are never
+    returned. A share within 1e-12 below ``q`` counts as reaching it, so ten weights of 0.1 at
+    ``q = 0.3`` return the third value. Raises ``ValueError`` for NaN values, negative or
+    non-finite weights, weights that sum to zero, or ``q`` outside (0, 1].
+    """
+    v = np.asarray(values, dtype=np.float64)
+    w = np.asarray(weights, dtype=np.float64)
+    if v.ndim != 1 or v.shape != w.shape:
+        raise ValueError("values and weights must be 1-D arrays of the same length")
+    if np.any(np.isnan(v)):
+        raise ValueError("values must not contain NaN")
+    if not np.all(np.isfinite(w) & (w >= 0)) or not w.sum() > 0:
+        raise ValueError("weights must be finite and non-negative, and not all zero")
+    if not 0.0 < q <= 1.0:
+        raise ValueError("q must be in (0, 1]")
+    keep = w > 0
+    v, w = v[keep], w[keep]
+    order = np.argsort(v, kind="stable")
+    share = np.cumsum(w[order]) / w.sum()
+    return float(v[order][np.argmax(share >= q - _SHARE_TOL)])
+
+
+def reference_intercept(fit: AdjustedFit, attempts: ArrayLike, q: float) -> float:
+    """Reference shooter's intercept (log-odds): the ``q`` quantile of the player intercepts.
+
+    Each player is weighted by ``attempts`` (a count per player, in the fit's player order).
+    ``q`` = 0.5 gives the median shooter, 0.9 the 90th percentile shooter. See
+    ``weighted_quantile`` for the rule.
+    """
+    return weighted_quantile(fit.player_intercept, attempts, q)
