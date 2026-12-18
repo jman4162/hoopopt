@@ -437,6 +437,7 @@ _REQUIRED_STYLES = (("vermillion", "--"), ("ink", "-"), ("green", "-."))
 class CurveBand:
     """A curve with an interval around it, one entry per radius, and the name shown on it.
 
+    ``low <= center <= high`` must hold at every radius; the figures check it.
     ``center``, ``low`` and ``high`` share a unit: expected points per attempt for
     :func:`line_value_figure`, make probability (0 to 1) for :func:`accuracy_margin_figure`.
     """
@@ -659,6 +660,9 @@ def _check_lengths(radii: NDArray[np.float64], named: Mapping[str, ArrayLike]) -
 def _check_curve(radii: NDArray[np.float64], curve: CurveBand) -> None:
     parts = {"center": curve.center, "low": curve.low, "high": curve.high}
     _check_lengths(radii, {f"{part} of {curve.label!r}": v for part, v in parts.items()})
+    low, center, high = (np.asarray(v) for v in (curve.low, curve.center, curve.high))
+    if np.any(low > center) or np.any(center > high):
+        raise ValueError(f"{curve.label!r} must have low <= center <= high at every radius")
 
 
 def _calibration_axes(radii: NDArray[np.float64]) -> tuple[Figure, Axes]:
@@ -715,11 +719,15 @@ def line_value_figure(
     ``alpha`` (a fraction) times that. Both belong to the shooter of ``curves[0]``, and so does
     ``placed_ft``, the chosen line in feet: a vertical line there, with a marker on that curve.
     ``at_least`` says the line could be farther out than the radii reach, and the text beside
-    the vertical line then says so.
+    the vertical line then says so. Without it, a line at the first radius is written "or
+    closer", because no closer line was looked at.
+
+    Labels are placed for the size and margins of the returned figure, so do not resize it or
+    lay it out again. Saving it at another dpi is fine.
 
     The figure does not say what the bands cover, so the caption has to. Raises ``ValueError``
-    for no curves, a curve whose length differs from ``radii_ft`` or that holds NaN or infinite
-    values, and a ``placed_ft`` outside the radii.
+    for no curves, a curve whose length differs from ``radii_ft``, that holds NaN or infinite
+    values or that leaves its band, and a ``placed_ft`` outside the radii.
     """
     radii = np.asarray(radii_ft, dtype=np.float64)
     if len(curves) == 0:
@@ -773,7 +781,11 @@ def line_value_figure(
     )
     upright = _Strip(at, bottom, top, radius=0.6)
     strips += [upright, _Strip(at, value, value, radius=3.75)]
-    where = f"at least {placed_ft:g} ft" if at_least else f"{placed_ft:g} ft"
+    where = f"{placed_ft:g} ft"
+    if at_least:
+        where = f"at least {where}"
+    elif placed_ft == radii[0]:
+        where = f"{where} or closer"
     labels.insert(0, _Label(f"four-point line: {where}", post, ink, (upright,)))
     _draw_labels(ax, labels, strips)
     return fig
@@ -797,15 +809,23 @@ def accuracy_margin_figure(
     1 ft wide: a modeled value at radius r covers r to r + 1 ft, so each bin is drawn at its
     left edge, and only if that edge is within ``radii_ft``. The open-ended last bin is left out.
 
+    Labels are placed for the size and margins of the returned figure, so do not resize it or
+    lay it out again. Saving it at another dpi is fine.
+
     The figure does not say what the band covers or what the shading means, so the caption has
-    to. Raises ``ValueError`` for an empty ``required``, and for a curve or required line whose
-    length differs from ``radii_ft`` or that holds NaN or infinite values.
+    to. Raises ``ValueError`` for an empty ``required``, a curve or required line whose length
+    differs from ``radii_ft`` or that holds NaN or infinite values, a curve that leaves its
+    band, and raw bins that are not 1 ft wide.
     """
     radii = np.asarray(radii_ft, dtype=np.float64)
     if len(required) == 0:
         raise ValueError("required must not be empty")
     _check_curve(radii, modeled)
     _check_lengths(radii, {f"required[{name!r}]": rate for name, rate in required.items()})
+    if raw is not None:
+        widths = (raw.upper_ft - raw.lower_ft)[_regular(raw)]
+        if np.any(np.abs(widths - 1.0) > 1e-9):
+            raise ValueError("raw must have bins 1 ft wide")
 
     fig, ax = _calibration_axes(radii)
     center = 100 * np.asarray(modeled.center, dtype=np.float64)

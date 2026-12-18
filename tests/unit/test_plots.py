@@ -642,6 +642,19 @@ def test_at_least_names_the_placed_distance() -> None:
     assert "at least 34 ft" in " ".join(_text(fig, "34 ft").get_text().split())
 
 
+def test_a_line_at_the_closest_radius_reads_or_closer() -> None:
+    closest = VALUE_CASES["placed-at-25"]()
+    assert _text(closest, "four-point line").get_text() == "four-point line: 25 ft or closer"
+    curve = _band("median shooter", 4 * _rate(0.24, 0.15), 0.05)
+    for radii, placed_ft, at_least, want in (
+        (RADII + 1.0, 26.0, False, "four-point line: 26 ft or closer"),
+        (RADII, 25.05, False, "four-point line: 25.05 ft"),
+        (RADII, 25.0, True, "four-point line: at least 25 ft"),
+    ):
+        fig = line_value_figure(radii, [curve], e_ref=E_REF, placed_ft=placed_ft, at_least=at_least)
+        assert _text(fig, "four-point line").get_text() == want
+
+
 def test_placed_marker_sits_on_the_first_curve() -> None:
     for case, rate, x in (("overlapping-bands", FAR, 33.0), ("crossing", CROSSING, 29.05)):
         (marker,) = _markers(VALUE_CASES[case]())
@@ -775,6 +788,30 @@ def test_bad_curves_raise(bad: CurveBand, message: str) -> None:
         line_value_figure(RADII, [good, bad], e_ref=E_REF, placed_ft=33.0, at_least=True)
     with pytest.raises(ValueError, match=message):
         accuracy_margin_figure(RADII, bad, required={NEED_90: _flat(0.243)})
+
+
+@pytest.mark.parametrize("part", ["low", "high"])
+def test_a_curve_outside_its_band_raises(part: str) -> None:
+    good = _band("median shooter", FAR, 0.012)
+    parts = {"low": good.low.copy(), "high": good.high.copy()}
+    parts[part][3] = good.center[3]
+    touching = CurveBand("median shooter", good.center, **parts)
+    line_value_figure(RADII, [touching], e_ref=E_REF, placed_ft=33.0, at_least=True)
+    parts[part][3] += 0.001 if part == "low" else -0.001
+    crossed = CurveBand("median shooter", good.center, **parts)
+    with pytest.raises(ValueError, match="low <= center <= high"):
+        line_value_figure(RADII, [good, crossed], e_ref=E_REF, placed_ft=33.0, at_least=True)
+    with pytest.raises(ValueError, match="low <= center <= high"):
+        accuracy_margin_figure(RADII, crossed, required={NEED_90: _flat(0.243)})
+
+
+@pytest.mark.parametrize("width_ft", [0.5, 2.0])
+def test_raw_bins_that_are_not_1_ft_wide_raise(width_ft: float) -> None:
+    raw = fit_bins(np.linspace(24.0, 34.0, 200), np.arange(200) % 3 == 0, bin_width_ft=width_ft)
+    with pytest.raises(ValueError, match="1 ft wide"):
+        accuracy_margin_figure(
+            RADII, _band("median shooter", FAR, 0.012), required={NEED_90: _flat(0.243)}, raw=raw
+        )
 
 
 def test_empty_inputs_raise() -> None:
