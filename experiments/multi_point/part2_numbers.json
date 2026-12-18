@@ -1,0 +1,1088 @@
+{
+  "_about": "Every number of part 2's calibration. part2_calibration.py recomputes each one from nba_data (shufinskiy) and exits if any differs. Distances are in feet, rates are probabilities, values are points per attempt, margins are percentage points, and 'beyond' is a line farther out than every radius searched. The bootstrap section needs the full number of draws; the rest does not.",
+  "settings": {
+    "train_seasons": [
+      "2020-21",
+      "2021-22",
+      "2022-23",
+      "2023-24"
+    ],
+    "holdout_season": "2024-25",
+    "seed": 20261218,
+    "n_folds": 5,
+    "period_end_s": 3,
+    "min_support": 200,
+    "knots_ft": [
+      23.75,
+      25.5,
+      27.5,
+      30.0,
+      34.0
+    ]
+  },
+  "point_estimates": {
+    "counts": {
+      "rows": 1063151,
+      "excluded": {
+        "missing_coordinates": 0,
+        "out_of_bounds": 0,
+        "missing_period_clock": 0,
+        "missing_outcome": 0
+      },
+      "fitted_threes": 321967,
+      "fitted_games": 4770,
+      "fitted_players": 830
+    },
+    "support_limit_ft": 34.0,
+    "farthest_line_ft": 33.0,
+    "cross_validation": {
+      "sd_grid": [
+        0.05,
+        0.1,
+        0.15,
+        0.2,
+        0.3,
+        0.5
+      ],
+      "log_loss": [
+        0.6559522,
+        0.65554155,
+        0.65546566,
+        0.65548234,
+        0.65557038,
+        0.6557353
+      ],
+      "chosen_sd": 0.15
+    },
+    "beta": [
+      -0.56058856,
+      -0.03882452,
+      0.50548097,
+      -1.54622499,
+      1.51358437,
+      0.0633318
+    ],
+    "shooters": {
+      "median": {
+        "quantile": 0.5,
+        "intercept": 0.06597218,
+        "e_ref": 1.10009701,
+        "rate_at_33_5_ft": 0.29026593,
+        "required_rate": {
+          "0.9": 0.24752183,
+          "1.0": 0.27502425
+        },
+        "by_radius": {
+          "25": {
+            "rate": 0.36358166,
+            "value": 1.45432665,
+            "margin_pct_points": {
+              "0.9": 11.60598342,
+              "1.0": 8.85574089
+            }
+          },
+          "27": {
+            "rate": 0.3475838,
+            "value": 1.39033522,
+            "margin_pct_points": {
+              "0.9": 10.00619767,
+              "1.0": 7.25595514
+            }
+          },
+          "29": {
+            "rate": 0.32703692,
+            "value": 1.30814768,
+            "margin_pct_points": {
+              "0.9": 7.95150917,
+              "1.0": 5.20126663
+            }
+          },
+          "31": {
+            "rate": 0.30729073,
+            "value": 1.22916292,
+            "margin_pct_points": {
+              "0.9": 5.97689025,
+              "1.0": 3.22664772
+            }
+          },
+          "33": {
+            "rate": 0.29027589,
+            "value": 1.16110357,
+            "margin_pct_points": {
+              "0.9": 4.27540644,
+              "1.0": 1.52516391
+            }
+          }
+        },
+        "full_data_line_ft": {
+          "0.7": "beyond",
+          "0.8": "beyond",
+          "0.9": "beyond",
+          "1.0": "beyond"
+        }
+      },
+      "p90": {
+        "quantile": 0.9,
+        "intercept": 0.20471111,
+        "e_ref": 1.19827,
+        "rate_at_33_5_ft": 0.31965583,
+        "required_rate": {
+          "0.9": 0.26961075,
+          "1.0": 0.2995675
+        },
+        "by_radius": {
+          "25": {
+            "rate": 0.39624961,
+            "value": 1.58499844,
+            "margin_pct_points": {
+              "0.9": 12.66388598,
+              "1.0": 9.66821097
+            }
+          },
+          "27": {
+            "rate": 0.37967163,
+            "value": 1.51868654,
+            "margin_pct_points": {
+              "0.9": 11.00608828,
+              "1.0": 8.01041327
+            }
+          },
+          "29": {
+            "rate": 0.35826911,
+            "value": 1.43307645,
+            "margin_pct_points": {
+              "0.9": 8.86583623,
+              "1.0": 5.87016122
+            }
+          },
+          "31": {
+            "rate": 0.33758348,
+            "value": 1.35033393,
+            "margin_pct_points": {
+              "0.9": 6.79727318,
+              "1.0": 3.80159816
+            }
+          },
+          "33": {
+            "rate": 0.31966552,
+            "value": 1.27866208,
+            "margin_pct_points": {
+              "0.9": 5.00547693,
+              "1.0": 2.00980192
+            }
+          }
+        },
+        "full_data_line_ft": {
+          "0.9": "beyond"
+        }
+      }
+    },
+    "what_if": {
+      "median": {
+        "what-if, optimistic: 5 points from 36 ft": {
+          "points": 5,
+          "radius_ft": 36.0,
+          "what_if_exponent": 1.0,
+          "what_if_make_rate": 0.26642508,
+          "what_if_value": 1.3321254,
+          "required_rate": {
+            "0.9": 0.19801746,
+            "1.0": 0.2200194
+          }
+        },
+        "what-if, central: 5 points from 36 ft": {
+          "points": 5,
+          "radius_ft": 36.0,
+          "what_if_exponent": 2.0,
+          "what_if_make_rate": 0.24455765,
+          "what_if_value": 1.22278824,
+          "required_rate": {
+            "0.9": 0.19801746,
+            "1.0": 0.2200194
+          }
+        },
+        "what-if, pessimistic: 5 points from 36 ft": {
+          "points": 5,
+          "radius_ft": 36.0,
+          "what_if_exponent": 4.0,
+          "what_if_make_rate": 0.2060985,
+          "what_if_value": 1.0304925,
+          "required_rate": {
+            "0.9": 0.19801746,
+            "1.0": 0.2200194
+          }
+        },
+        "what-if, optimistic: 6 points from 40 ft": {
+          "points": 6,
+          "radius_ft": 40.0,
+          "what_if_exponent": 1.0,
+          "what_if_make_rate": 0.24010868,
+          "what_if_value": 1.44065207,
+          "required_rate": {
+            "0.9": 0.16501455,
+            "1.0": 0.1833495
+          }
+        },
+        "what-if, central: 6 points from 40 ft": {
+          "points": 6,
+          "radius_ft": 40.0,
+          "what_if_exponent": 2.0,
+          "what_if_make_rate": 0.19862855,
+          "what_if_value": 1.19177127,
+          "required_rate": {
+            "0.9": 0.16501455,
+            "1.0": 0.1833495
+          }
+        },
+        "what-if, pessimistic: 6 points from 40 ft": {
+          "points": 6,
+          "radius_ft": 40.0,
+          "what_if_exponent": 4.0,
+          "what_if_make_rate": 0.13594878,
+          "what_if_value": 0.81569266,
+          "required_rate": {
+            "0.9": 0.16501455,
+            "1.0": 0.1833495
+          }
+        }
+      },
+      "p90": {
+        "what-if, optimistic: 5 points from 36 ft": {
+          "points": 5,
+          "radius_ft": 36.0,
+          "what_if_exponent": 1.0,
+          "what_if_make_rate": 0.29340105,
+          "what_if_value": 1.46700527,
+          "required_rate": {
+            "0.9": 0.2156886,
+            "1.0": 0.239654
+          }
+        },
+        "what-if, central: 5 points from 36 ft": {
+          "points": 5,
+          "radius_ft": 36.0,
+          "what_if_exponent": 2.0,
+          "what_if_make_rate": 0.26931951,
+          "what_if_value": 1.34659754,
+          "required_rate": {
+            "0.9": 0.2156886,
+            "1.0": 0.239654
+          }
+        },
+        "what-if, pessimistic: 5 points from 36 ft": {
+          "points": 5,
+          "radius_ft": 36.0,
+          "what_if_exponent": 4.0,
+          "what_if_make_rate": 0.22696631,
+          "what_if_value": 1.13483154,
+          "required_rate": {
+            "0.9": 0.2156886,
+            "1.0": 0.239654
+          }
+        },
+        "what-if, optimistic: 6 points from 40 ft": {
+          "points": 6,
+          "radius_ft": 40.0,
+          "what_if_exponent": 1.0,
+          "what_if_make_rate": 0.26442007,
+          "what_if_value": 1.58652044,
+          "required_rate": {
+            "0.9": 0.1797405,
+            "1.0": 0.19971167
+          }
+        },
+        "what-if, central: 6 points from 40 ft": {
+          "points": 6,
+          "radius_ft": 40.0,
+          "what_if_exponent": 2.0,
+          "what_if_make_rate": 0.21874001,
+          "what_if_value": 1.31244006,
+          "required_rate": {
+            "0.9": 0.1797405,
+            "1.0": 0.19971167
+          }
+        },
+        "what-if, pessimistic: 6 points from 40 ft": {
+          "points": 6,
+          "radius_ft": 40.0,
+          "what_if_exponent": 4.0,
+          "what_if_make_rate": 0.14971381,
+          "what_if_value": 0.89828287,
+          "required_rate": {
+            "0.9": 0.1797405,
+            "1.0": 0.19971167
+          }
+        }
+      }
+    }
+  },
+  "bootstrap": {
+    "n_boot": 1000,
+    "r1": {
+      "alpha": 0.9,
+      "shooter": "median",
+      "radius_ft": 33.0,
+      "at_least": true,
+      "text": "at least 33 ft",
+      "share_beyond": 0.996,
+      "margin_pct_points": {
+        "0.9": {
+          "estimate": 4.27540644,
+          "low": 1.06296891,
+          "high": 7.51725878
+        },
+        "1.0": {
+          "estimate": 1.52516391,
+          "low": -1.69037008,
+          "high": 4.74563736
+        }
+      }
+    },
+    "lines": {
+      "0.7": {
+        "placed_ft": 33.0,
+        "at_least": true,
+        "text": "at least 33 ft",
+        "median_ft": "beyond",
+        "low_ft": "beyond",
+        "high_ft": "beyond",
+        "share_beyond": 1.0,
+        "full_data_ft": "beyond"
+      },
+      "0.8": {
+        "placed_ft": 33.0,
+        "at_least": true,
+        "text": "at least 33 ft",
+        "median_ft": "beyond",
+        "low_ft": "beyond",
+        "high_ft": "beyond",
+        "share_beyond": 1.0,
+        "full_data_ft": "beyond"
+      },
+      "0.9": {
+        "placed_ft": 33.0,
+        "at_least": true,
+        "text": "at least 33 ft",
+        "median_ft": "beyond",
+        "low_ft": "beyond",
+        "high_ft": "beyond",
+        "share_beyond": 0.996,
+        "full_data_ft": "beyond"
+      },
+      "1.0": {
+        "placed_ft": 33.0,
+        "at_least": true,
+        "text": "at least 33 ft",
+        "median_ft": "beyond",
+        "low_ft": 32.2,
+        "high_ft": "beyond",
+        "share_beyond": 0.812,
+        "full_data_ft": "beyond"
+      }
+    },
+    "median": {
+      "e_ref": {
+        "estimate": 1.10009701,
+        "low": 1.09446304,
+        "high": 1.11013916
+      },
+      "rate_at_33_5_ft": {
+        "estimate": 0.29026593,
+        "low": 0.25917637,
+        "high": 0.32390072
+      },
+      "required_rate": {
+        "0.9": {
+          "estimate": 0.24752183,
+          "low": 0.24625418,
+          "high": 0.24978131
+        },
+        "1.0": {
+          "estimate": 0.27502425,
+          "low": 0.27361576,
+          "high": 0.27753479
+        }
+      },
+      "by_radius": {
+        "25": {
+          "rate": {
+            "estimate": 0.36358166,
+            "low": 0.36116134,
+            "high": 0.36761139
+          },
+          "value": {
+            "estimate": 1.45432665,
+            "low": 1.44464537,
+            "high": 1.47044556
+          },
+          "margin_pct_points": {
+            "0.9": {
+              "estimate": 11.60598342,
+              "low": 11.44006671,
+              "high": 11.84110134
+            },
+            "1.0": {
+              "estimate": 8.85574089,
+              "low": 8.68266758,
+              "high": 9.08468447
+            }
+          }
+        },
+        "27": {
+          "rate": {
+            "estimate": 0.3475838,
+            "low": 0.34376296,
+            "high": 0.35297874
+          },
+          "value": {
+            "estimate": 1.39033522,
+            "low": 1.37505184,
+            "high": 1.41191495
+          },
+          "margin_pct_points": {
+            "0.9": {
+              "estimate": 10.00619767,
+              "low": 9.62778652,
+              "high": 10.41891151
+            },
+            "1.0": {
+              "estimate": 7.25595514,
+              "low": 6.88445807,
+              "high": 7.65906933
+            }
+          }
+        },
+        "29": {
+          "rate": {
+            "estimate": 0.32703692,
+            "low": 0.31926918,
+            "high": 0.33685199
+          },
+          "value": {
+            "estimate": 1.30814768,
+            "low": 1.27707674,
+            "high": 1.34740796
+          },
+          "margin_pct_points": {
+            "0.9": {
+              "estimate": 7.95150917,
+              "low": 7.12746318,
+              "high": 8.78136287
+            },
+            "1.0": {
+              "estimate": 5.20126663,
+              "low": 4.36289328,
+              "high": 6.02204005
+            }
+          }
+        },
+        "31": {
+          "rate": {
+            "estimate": 0.30729073,
+            "low": 0.29509298,
+            "high": 0.32179044
+          },
+          "value": {
+            "estimate": 1.22916292,
+            "low": 1.18037193,
+            "high": 1.28716178
+          },
+          "margin_pct_points": {
+            "0.9": {
+              "estimate": 5.97689025,
+              "low": 4.71606604,
+              "high": 7.31750985
+            },
+            "1.0": {
+              "estimate": 3.22664772,
+              "low": 1.94774658,
+              "high": 4.54871528
+            }
+          }
+        },
+        "33": {
+          "rate": {
+            "estimate": 0.29027589,
+            "low": 0.25919878,
+            "high": 0.32392957
+          },
+          "value": {
+            "estimate": 1.16110357,
+            "low": 1.03679511,
+            "high": 1.29571828
+          },
+          "margin_pct_points": {
+            "0.9": {
+              "estimate": 4.27540644,
+              "low": 1.06296891,
+              "high": 7.51725878
+            },
+            "1.0": {
+              "estimate": 1.52516391,
+              "low": -1.69037008,
+              "high": 4.74563736
+            }
+          }
+        }
+      }
+    },
+    "p90": {
+      "by_radius": {
+        "25": {
+          "margin_pct_points": {
+            "0.9": {
+              "estimate": 12.66388598,
+              "low": 12.52843251,
+              "high": 13.00709369
+            },
+            "1.0": {
+              "estimate": 9.66821097,
+              "low": 9.52445037,
+              "high": 9.97276266
+            }
+          }
+        },
+        "27": {
+          "margin_pct_points": {
+            "0.9": {
+              "estimate": 11.00608828,
+              "low": 10.67086548,
+              "high": 11.50177466
+            },
+            "1.0": {
+              "estimate": 8.01041327,
+              "low": 7.66890472,
+              "high": 8.48215697
+            }
+          }
+        },
+        "29": {
+          "margin_pct_points": {
+            "0.9": {
+              "estimate": 8.86583623,
+              "low": 8.08226236,
+              "high": 9.81615568
+            },
+            "1.0": {
+              "estimate": 5.87016122,
+              "low": 5.06374827,
+              "high": 6.77449456
+            }
+          }
+        },
+        "31": {
+          "margin_pct_points": {
+            "0.9": {
+              "estimate": 6.79727318,
+              "low": 5.5303626,
+              "high": 8.24169345
+            },
+            "1.0": {
+              "estimate": 3.80159816,
+              "low": 2.51474834,
+              "high": 5.19684612
+            }
+          }
+        },
+        "33": {
+          "margin_pct_points": {
+            "0.9": {
+              "estimate": 5.00547693,
+              "low": 1.6398782,
+              "high": 8.43310977
+            },
+            "1.0": {
+              "estimate": 2.00980192,
+              "low": -1.36864233,
+              "high": 5.40021939
+            }
+          }
+        }
+      }
+    },
+    "recovery": {
+      "n_sim": 200,
+      "radius_ft": 33.0,
+      "e_ref_bias": -0.00544158,
+      "rate_bias": {
+        "bias": 0.00168465,
+        "se": 0.00127855
+      },
+      "margin_bias_pct_points": {
+        "0.9": {
+          "bias": 0.29090081,
+          "se": 0.12800903
+        },
+        "1.0": {
+          "bias": 0.30450477,
+          "se": 0.12805159
+        }
+      },
+      "placement": "1 point or less in size: goes with the limitations",
+      "by_radius": {
+        "25": {
+          "rate_bias": {
+            "bias": -0.00171535,
+            "se": 0.00013084
+          },
+          "margin_bias_pct_points": {
+            "0.9": {
+              "bias": -0.04909924,
+              "se": 0.00795103
+            },
+            "1.0": {
+              "bias": -0.03549528,
+              "se": 0.00759917
+            }
+          }
+        },
+        "27": {
+          "rate_bias": {
+            "bias": -0.00125908,
+            "se": 0.00016854
+          },
+          "margin_bias_pct_points": {
+            "0.9": {
+              "bias": -0.00347243,
+              "se": 0.01361773
+            },
+            "1.0": {
+              "bias": 0.01013153,
+              "se": 0.0134541
+            }
+          }
+        },
+        "29": {
+          "rate_bias": {
+            "bias": 0.00031741,
+            "se": 0.00031219
+          },
+          "margin_bias_pct_points": {
+            "0.9": {
+              "bias": 0.1541764,
+              "se": 0.02958712
+            },
+            "1.0": {
+              "bias": 0.16778035,
+              "se": 0.02951101
+            }
+          }
+        },
+        "31": {
+          "rate_bias": {
+            "bias": 0.00134499,
+            "se": 0.00047015
+          },
+          "margin_bias_pct_points": {
+            "0.9": {
+              "bias": 0.25693487,
+              "se": 0.0464423
+            },
+            "1.0": {
+              "bias": 0.27053883,
+              "se": 0.04644852
+            }
+          }
+        },
+        "33": {
+          "rate_bias": {
+            "bias": 0.00168465,
+            "se": 0.00127855
+          },
+          "margin_bias_pct_points": {
+            "0.9": {
+              "bias": 0.29090081,
+              "se": 0.12800903
+            },
+            "1.0": {
+              "bias": 0.30450477,
+              "se": 0.12805159
+            }
+          }
+        }
+      }
+    },
+    "holdout": {
+      "season": "2024-25",
+      "shots": 89743,
+      "games": 1230,
+      "shots_by_new_players": 7887,
+      "shots_in_bins_without_training_threes": 0,
+      "log_loss": {
+        "adjusted": 0.65485585,
+        "binned": 0.65592239,
+        "adjusted_minus_binned": {
+          "estimate": -0.00106654,
+          "low": -0.00139451,
+          "high": -0.00074329
+        }
+      },
+      "brier": {
+        "adjusted": 0.2311394,
+        "binned": 0.23163437,
+        "adjusted_minus_binned": {
+          "estimate": -0.00049497,
+          "low": -0.00064766,
+          "high": -0.00034562
+        }
+      },
+      "bands": [
+        {
+          "low_ft": 0.0,
+          "high_ft": 28.0,
+          "attempts": 82539,
+          "observed": 30417,
+          "expected": 30319.01877168,
+          "predicted_low": 29998,
+          "predicted_high": 30622,
+          "inside": true
+        },
+        {
+          "low_ft": 28.0,
+          "high_ft": 32.0,
+          "attempts": 6888,
+          "observed": 2277,
+          "expected": 2317.6085039,
+          "predicted_low": 2233,
+          "predicted_high": 2396,
+          "inside": true
+        },
+        {
+          "low_ft": 32.0,
+          "high_ft": 34.0,
+          "attempts": 316,
+          "observed": 102,
+          "expected": 96.02532856,
+          "predicted_low": 78,
+          "predicted_high": 114,
+          "inside": true
+        }
+      ],
+      "verdict": "The hold-out meets neither failure condition: the adjusted model's log loss is at or below the binned model's, and observed makes from 32 to 34 ft are inside the 95% predictive interval."
+    },
+    "sensitivity": {
+      "1_players_resampled": {
+        "alpha": 0.9,
+        "shooter": "median",
+        "line": {
+          "placed_ft": 33.0,
+          "at_least": true,
+          "text": "at least 33 ft",
+          "median_ft": "beyond",
+          "low_ft": "beyond",
+          "high_ft": "beyond",
+          "share_beyond": 0.995,
+          "full_data_ft": "beyond"
+        },
+        "farthest_radius_ft": 33.0,
+        "margin_pct_points": {
+          "estimate": 4.27540644,
+          "low": 1.11292689,
+          "high": 7.52712436
+        },
+        "e_ref": {
+          "estimate": 1.10009701,
+          "low": 1.09331949,
+          "high": 1.1209356
+        },
+        "note": "A player drawn twice keeps one intercept, fit to their shots counted twice."
+      },
+      "2_player_slopes": {
+        "alpha": 0.9,
+        "shooter": "median",
+        "line": {
+          "placed_ft": 33.0,
+          "at_least": true,
+          "text": "at least 33 ft",
+          "median_ft": "beyond",
+          "low_ft": "beyond",
+          "high_ft": "beyond",
+          "share_beyond": 0.99,
+          "full_data_ft": "beyond"
+        },
+        "farthest_radius_ft": 33.0,
+        "margin_pct_points": {
+          "estimate": 3.73474729,
+          "low": 0.52514836,
+          "high": 7.04117129
+        },
+        "e_ref": {
+          "estimate": 1.10189834,
+          "low": 1.09491139,
+          "high": 1.11023634
+        },
+        "sd_slope_grid": [
+          0.0,
+          0.01,
+          0.02,
+          0.03,
+          0.05
+        ],
+        "log_loss": [
+          0.65546566,
+          0.65545984,
+          0.65545537,
+          0.65546691,
+          0.65553278
+        ],
+        "chosen_sd_slope": 0.02
+      },
+      "3_period_end_2_s": {
+        "alpha": 0.9,
+        "shooter": "median",
+        "line": {
+          "placed_ft": 33.0,
+          "at_least": true,
+          "text": "at least 33 ft",
+          "median_ft": "beyond",
+          "low_ft": "beyond",
+          "high_ft": "beyond",
+          "share_beyond": 0.994,
+          "full_data_ft": "beyond"
+        },
+        "farthest_radius_ft": 33.0,
+        "margin_pct_points": {
+          "estimate": 4.1908184,
+          "low": 1.04930331,
+          "high": 7.40809759
+        },
+        "e_ref": {
+          "estimate": 1.09950522,
+          "low": 1.09420624,
+          "high": 1.10956328
+        },
+        "fitted_threes": 322775,
+        "support_limit_at_this_cut_ft": 34.0
+      },
+      "3_period_end_5_s": {
+        "alpha": 0.9,
+        "shooter": "median",
+        "line": {
+          "placed_ft": 33.0,
+          "at_least": true,
+          "text": "at least 33 ft",
+          "median_ft": "beyond",
+          "low_ft": "beyond",
+          "high_ft": "beyond",
+          "share_beyond": 0.996,
+          "full_data_ft": "beyond"
+        },
+        "farthest_radius_ft": 33.0,
+        "margin_pct_points": {
+          "estimate": 4.407194,
+          "low": 1.2029943,
+          "high": 7.55718525
+        },
+        "e_ref": {
+          "estimate": 1.10055095,
+          "low": 1.09539503,
+          "high": 1.11110367
+        },
+        "fitted_threes": 320756,
+        "support_limit_at_this_cut_ft": 34.0
+      },
+      "4_min_support_100": {
+        "alpha": 0.9,
+        "shooter": "median",
+        "line": {
+          "placed_ft": 34.0,
+          "at_least": true,
+          "text": "at least 34 ft",
+          "median_ft": "beyond",
+          "low_ft": 33.85,
+          "high_ft": "beyond",
+          "share_beyond": 0.962,
+          "full_data_ft": "beyond"
+        },
+        "farthest_radius_ft": 34.0,
+        "margin_pct_points": {
+          "estimate": 3.49949888,
+          "low": -0.33458835,
+          "high": 7.45216691
+        },
+        "e_ref": {
+          "estimate": 1.09900701,
+          "low": 1.0943182,
+          "high": 1.11013352
+        },
+        "fitted_threes": 322136,
+        "support_limit_ft": 35.0
+      },
+      "4_min_support_400": {
+        "alpha": 0.9,
+        "shooter": "median",
+        "line": {
+          "placed_ft": 32.0,
+          "at_least": true,
+          "text": "at least 32 ft",
+          "median_ft": "beyond",
+          "low_ft": "beyond",
+          "high_ft": "beyond",
+          "share_beyond": 1.0,
+          "full_data_ft": "beyond"
+        },
+        "farthest_radius_ft": 32.0,
+        "margin_pct_points": {
+          "estimate": 4.49203607,
+          "low": 1.76724181,
+          "high": 7.43754253
+        },
+        "e_ref": {
+          "estimate": 1.09904721,
+          "low": 1.09483533,
+          "high": 1.1106478
+        },
+        "fitted_threes": 321651,
+        "support_limit_ft": 33.0
+      },
+      "5_raw_e_ref": {
+        "alpha": 0.9,
+        "shooter": "median",
+        "line": {
+          "placed_ft": 33.0,
+          "at_least": true,
+          "text": "at least 33 ft",
+          "median_ft": "beyond",
+          "low_ft": "beyond",
+          "high_ft": "beyond",
+          "share_beyond": 0.996,
+          "full_data_ft": "beyond"
+        },
+        "farthest_radius_ft": 33.0,
+        "margin_pct_points": {
+          "estimate": 4.2798045,
+          "low": 1.13121528,
+          "high": 7.61254793
+        },
+        "e_ref": {
+          "estimate": 1.09990154,
+          "low": 1.09503941,
+          "high": 1.10483726
+        }
+      },
+      "6_binned_model": {
+        "alpha": 0.9,
+        "shooter": "median",
+        "line": {
+          "placed_ft": 33.0,
+          "at_least": true,
+          "text": "at least 33 ft",
+          "median_ft": "beyond",
+          "low_ft": "beyond",
+          "high_ft": "beyond",
+          "share_beyond": 0.994,
+          "full_data_ft": "beyond"
+        },
+        "farthest_radius_ft": 33.0,
+        "margin_pct_points": {
+          "estimate": 6.27112964,
+          "low": 1.71529988,
+          "high": 11.03325058
+        },
+        "e_ref": {
+          "estimate": 1.09990808,
+          "low": 1.09503111,
+          "high": 1.10483651
+        }
+      },
+      "7_alpha_0.7": {
+        "alpha": 0.7,
+        "shooter": "median",
+        "line": {
+          "placed_ft": 33.0,
+          "at_least": true,
+          "text": "at least 33 ft",
+          "median_ft": "beyond",
+          "low_ft": "beyond",
+          "high_ft": "beyond",
+          "share_beyond": 1.0,
+          "full_data_ft": "beyond"
+        },
+        "farthest_radius_ft": 33.0,
+        "margin_pct_points": {
+          "estimate": 9.7758915,
+          "low": 6.58430707,
+          "high": 13.02722951
+        },
+        "e_ref": {
+          "estimate": 1.10009701,
+          "low": 1.09446304,
+          "high": 1.11013916
+        }
+      },
+      "7_alpha_0.8": {
+        "alpha": 0.8,
+        "shooter": "median",
+        "line": {
+          "placed_ft": 33.0,
+          "at_least": true,
+          "text": "at least 33 ft",
+          "median_ft": "beyond",
+          "low_ft": "beyond",
+          "high_ft": "beyond",
+          "share_beyond": 1.0,
+          "full_data_ft": "beyond"
+        },
+        "farthest_radius_ft": 33.0,
+        "margin_pct_points": {
+          "estimate": 7.02564897,
+          "low": 3.82168957,
+          "high": 10.27128958
+        },
+        "e_ref": {
+          "estimate": 1.10009701,
+          "low": 1.09446304,
+          "high": 1.11013916
+        }
+      },
+      "7_alpha_1.0": {
+        "alpha": 1.0,
+        "shooter": "median",
+        "line": {
+          "placed_ft": 33.0,
+          "at_least": true,
+          "text": "at least 33 ft",
+          "median_ft": "beyond",
+          "low_ft": 32.2,
+          "high_ft": "beyond",
+          "share_beyond": 0.812,
+          "full_data_ft": "beyond"
+        },
+        "farthest_radius_ft": 33.0,
+        "margin_pct_points": {
+          "estimate": 1.52516391,
+          "low": -1.69037008,
+          "high": 4.74563736
+        },
+        "e_ref": {
+          "estimate": 1.10009701,
+          "low": 1.09446304,
+          "high": 1.11013916
+        }
+      },
+      "7_p90_shooter": {
+        "alpha": 0.9,
+        "shooter": "p90",
+        "line": {
+          "placed_ft": 33.0,
+          "at_least": true,
+          "text": "at least 33 ft",
+          "median_ft": "beyond",
+          "low_ft": "beyond",
+          "high_ft": "beyond",
+          "share_beyond": 0.998,
+          "full_data_ft": "beyond"
+        },
+        "farthest_radius_ft": 33.0,
+        "margin_pct_points": {
+          "estimate": 5.00547693,
+          "low": 1.6398782,
+          "high": 8.43310977
+        },
+        "e_ref": {
+          "estimate": 1.19827
+        }
+      }
+    }
+  }
+}

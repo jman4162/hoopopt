@@ -4,8 +4,8 @@ hoopopt studies basketball scoring rules with public NBA shot data. The question
 if the court had a four-point line, how far out could it go, and what would five- and
 six-point shots do to the end of a close game?
 
-Status: pre-release (0.1.0.dev0). The shot-data half works today. The line calibration and
-the late-game solver are not written yet, and the API will change.
+Status: pre-release (0.1.0.dev0). The shot-data half and the line calibration work today. The
+late-game solver is not written yet, and the API will change.
 
 ## What the data says so far
 
@@ -29,12 +29,17 @@ fraction, so a recorded 3 s can be anything from 3.0 to 3.9 s.
   validation report.
 - A binned make-rate model with beta smoothing, credible intervals, a bootstrap that
   resamples whole games, and an explicit support limit.
+- A player-adjusted make-rate curve: a spline in distance, a corner term and one shrunken
+  intercept per player.
+- A rule that places the four-point line at a chosen share of a three's value, with intervals
+  from refitting the curve on resampled games.
+- What-if make rates for five- and six-point lines. They are assumed, because the data does
+  not support a rate that far out.
 - Shooter concentration, grouped by player ID.
 - A synthetic shot generator with a known make-rate curve, for testing without real data.
-- Three matplotlib figures.
+- Five matplotlib figures.
 
-Planned for 0.1: a player-adjusted make-rate curve, a calibrated four-point line with
-uncertainty, labeled what-if curves for five and six points, and an end-of-game solver.
+Planned for 0.1: an end-of-game solver.
 
 ## Install
 
@@ -79,19 +84,23 @@ uv sync --all-extras
 uv run python experiments/multi_point/fetch_data.py
 uv run python experiments/multi_point/recon_check.py
 uv run python experiments/multi_point/part1_figures.py
+uv run python experiments/multi_point/part2_calibration.py
 uv run pytest -m data
 ```
 
 `recon_check.py` tabulates attempts by distance for both data sources, compares them with
 `recon_expected.json`, and exits with an error on any mismatch. `part1_figures.py` checks
 every number the first blog post quotes from the shot data against `part1_numbers.json`,
-then draws the post's three figures into `runs/part1`.
+then draws the post's three figures into `runs/part1`. `part2_calibration.py` recomputes the
+four-point line with 1,000 bootstrap draws, compares every result with `part2_numbers.json`,
+and draws two figures into `runs/part2`. It takes about 10 minutes on a laptop.
+`experiments/multi_point/results/part2-calibration.md` reports what it gave.
 
 ## Limitations
 
 - **Selection.** Every deep shot in the data was taken by a player who chose it, in a
-  situation where they chose it. The binned rates describe those shots. The planned player
-  adjustment handles who shoots and leaves open when they shoot.
+  situation where they chose it. The binned rates describe those shots. The player adjustment
+  handles who shot. It does not handle shot quality or when players choose to shoot.
 - **No four-point line exists in the data.** Players and defenses would adapt to a new line,
   and nothing here measures that. Results are conditional on the stated model and make no
   causal claim.
