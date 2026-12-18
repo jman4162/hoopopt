@@ -1,0 +1,45 @@
+"""Strata and validity filtering on the canonical shot table."""
+
+from __future__ import annotations
+
+import numpy as np
+import polars as pl
+
+from hoopopt.geometry import Court, in_bounds
+from hoopopt.types import ShotArrays
+
+
+def add_strata(df: pl.DataFrame, *, period_end_s: int = 3) -> pl.DataFrame:
+    """Add Boolean ``period_end``: seconds left in the period <= ``period_end_s``."""
+    return df.with_columns((pl.col("period_seconds_left") <= period_end_s).alias("period_end"))
+
+
+def filter_valid(df: pl.DataFrame, court: Court) -> tuple[pl.DataFrame, dict[str, int]]:
+    """Drop rows with missing or off-court coordinates; return the kept rows and counts."""
+    x = df["x_ft"].to_numpy()
+    y = df["y_ft"].to_numpy()
+    missing = np.isnan(x) | np.isnan(y)
+    with np.errstate(invalid="ignore"):
+        oob = ~missing & ~in_bounds(court, x, y)
+    reasons = {"missing_coordinates": int(missing.sum()), "out_of_bounds": int(oob.sum())}
+    return df.filter(pl.Series(~(missing | oob))), reasons
+
+
+def to_shot_arrays(df: pl.DataFrame) -> ShotArrays:
+    """Convert a stratified, validated frame to :class:`ShotArrays`."""
+    if "period_end" not in df.columns:
+        raise ValueError("period_end column missing; call add_strata first")
+    codes = df.select(
+        (pl.col("game_id").rank("dense").cast(pl.Int64) - 1).alias("game"),
+        (pl.col("shooter_id").rank("dense").cast(pl.Int64) - 1).alias("shooter"),
+    )
+    return ShotArrays(
+        x_ft=df["x_ft"].to_numpy().astype(np.float64),
+        y_ft=df["y_ft"].to_numpy().astype(np.float64),
+        made=df["made"].to_numpy().astype(np.bool_),
+        game=codes["game"].to_numpy().astype(np.int64),
+        shooter=codes["shooter"].to_numpy().astype(np.int64),
+        shooter_name=df["shooter_name"].to_numpy().astype(np.str_),
+        season=df["season"].to_numpy().astype(np.str_),
+        period_end=df["period_end"].to_numpy().astype(np.bool_),
+    )
