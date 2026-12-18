@@ -104,3 +104,14 @@ synthetic shots one fit took 0.05 s. The unused scikit-learn extra goes away.
 - `git log` shows each amendment on public main before the first result that depends on it.
 - From a fresh clone, the README steps rebuild every Part 2 number, and `part1_figures.py` still
   passes.
+
+## Outside evidence for the post (checked 2026-12-18)
+
+- **Philippine league, 2024-25, the first season with a four at 27 ft.** Spin.ph (Dodo Catacutan,
+  Sep 15, 2025) reports "no less than 2,052" attempts, about four per team per game with 0.97 made,
+  and 24% overall. Read in the Wayback Machine copy of 2025-12-25:
+  https://web.archive.org/web/20251225170720/https://www.spin.ph/basketball/pba/pba-coaches-opinion-on-4-point-shot-changed-after-1-season-a791-20250915?ref=feed_1_author
+- A web search summary credits the Inquirer with 554 of 2,298 (24.1%) over the same season. The
+  article is blocked and has no archived copy, so the post does not use those counts. Both give 24%.
+- That line is 6 ft closer than 33 ft and the league is different, so the post gives the figure as
+  context. It does not test the calibration.

@@ -327,7 +327,8 @@ def bootstrap_calibration(
     quantile's ``e_ref`` and ``rate`` too high. Resampling games shifts them the same way for
     another reason: it adds noise to every player's intercept, which widens their spread. On
     four synthetic data sets of the real size, either kind of cluster raised ``e_ref`` by 0.012
-    to 0.022 points for the 0.9 quantile and changed it by less than 0.002 for the median.
+    to 0.022 points for the 0.9 quantile and changed it by less than 0.002 for the median. Two
+    more data sets moved the median's by up to 0.0026.
     With games, the 95% interval of the 0.9 quantile's ``e_ref`` missed the full-data value,
     while its median line moved by at most 0.05 ft because ``rate`` and ``e_ref`` shift together.
 
