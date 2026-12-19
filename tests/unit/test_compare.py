@@ -148,8 +148,14 @@ def test_tuning_weights_each_possession_by_its_game(monkeypatch):
 
 def test_tuning_rejects_bad_weights():
     poss = _possessions([(10, 0, True), (10, 0, False)])
-    for bad in ([1.0], [1.0, -1.0], [1.0, float("nan")], [0.0, 0.0]):
-        with pytest.raises(ValueError, match="game_weight|weight"):
+    for bad, message in (
+        ([1.0], r"^possessions\.game must hold positions in game_weight"),
+        ([1.0, -1.0], "^game_weight must be finite and not negative"),
+        ([1.0, float("nan")], "^game_weight must be finite and not negative"),
+        ([[1.0, 1.0]], "^game_weight must be a 1-D array"),
+        ([0.0, 0.0], "^weight must have a total above zero"),
+    ):
+        with pytest.raises(ValueError, match=message):
             tune_looks(MADE_UP, poss, game_weight=bad)
 
 

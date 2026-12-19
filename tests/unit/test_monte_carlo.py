@@ -1,6 +1,7 @@
 import dataclasses
 import functools
 import math
+from collections import Counter
 from collections.abc import Collection
 from typing import Any
 
@@ -331,6 +332,16 @@ def test_the_last_event_names_the_first_possession() -> None:
     assert _play(_script(_zone()), 24, 0).first_possession["none"] == 1.0
 
 
+def test_a_miss_an_offensive_rebound_and_then_a_violation_is_a_turnover() -> None:
+    # The two misses at 30 s, the offense rebounds, and nobody shoots in the 14 s that follow.
+    zone = _zone(rate=0.0, rebound=1.0)
+    games = _play(_script(zone, shoot=[(30, 24, 0)]), 30, 0)
+    assert games.first_possession == {"2": 0.0, "foul": 0.0, "turnover": 1.0, "none": 0.0}
+    # If the game ends before the new shot clock does, the two is the last event.
+    ends = _play(_script(zone, shoot=[(14, 24, 0)]), 14, 0)
+    assert ends.first_possession["2"] == 1.0
+
+
 def test_a_deep_look_worth_three_has_its_own_share() -> None:
     zones = (_zone(2, look=0.0), _zone(3, look=0.0), _zone(3))
     shares = _play(_script(*zones, always_shoot=True), 10, 0).first_possession
@@ -359,6 +370,91 @@ def test_each_free_throw_is_its_own_draw() -> None:
     # Tied, fouled, no rebounds and no shots: the offense wins with one make and ties with none.
     games = _play(_script(_zone(), foul=[(10, 24, 0)], ft=0.7, k=4), 10, 0, n_games=40_000)
     _assert_close(2 * (1 - games.win_chance), 0.3 * 0.3, 40_000)
+
+
+def _exact_shares(solution: Solution, seconds: int, margin: int) -> dict[str, float]:
+    """Share of first possessions by their last event, summed over every way they can go.
+
+    The choices come from the policy and the chances from the rates and zones, second by second in
+    the amendment's order. Nothing is drawn at random.
+    """
+    rates, zones = solution.rates, solution.zones
+
+    def ends(kind: str) -> Counter[str]:
+        return Counter({kind: 1.0})
+
+    def mix(*parts: tuple[float, Counter[str]]) -> Counter[str]:
+        total: Counter[str] = Counter()
+        for chance, shares in parts:
+            for kind, share in shares.items():
+                total[kind] += chance * share
+        return total
+
+    @functools.cache
+    def free_throws(t: int, m: int, kind: str) -> Counter[str]:
+        """Two free throws by the offense with ``t`` seconds left after them."""
+        kept = mix((rates.ft, play(t, 14, m + 1, kind)), (1 - rates.ft, play(t, 14, m, kind)))
+        lost = rates.ft + (1 - rates.ft) * (1 - rates.r_ft)
+        return mix((lost, ends(kind)), (1 - lost, kept))
+
+    @functools.cache
+    def shot(t: int, clock: int, m: int, place: int) -> Counter[str]:
+        zone, kind = zones[place], str(zones[place].points)
+        if t <= 3 or clock == 1:
+            rate = zone.rate_end
+        else:
+            rate = zone.rate_must if t <= 24 and m <= -3 else zone.rate
+        kept = (1 - zone.foul_share) * (1 - rate) * zone.rebound
+        return mix(
+            (zone.foul_share, free_throws(t - 1, m, kind)),
+            (kept, play(t - 1, 14, m, kind)),
+            (1 - zone.foul_share - kept, ends(kind)),
+        )
+
+    @functools.cache
+    def play(t: int, clock: int, m: int, last: str) -> Counter[str]:
+        """Shares from a state of the possession whose last event so far is ``last``."""
+        if t == 0 or abs(m) > MARGIN_CAP:
+            return ends(last)
+        at = m + MARGIN_CAP
+        if solution.fouls[t, clock, at]:
+            return free_throws(t - rates.k, m, "foul")
+        if clock == 1 and t > 1:
+            waited = ends("turnover")
+        else:
+            waited = play(t - 1, clock - 1, m, last) if t > 1 else ends(last)
+        worth = solution.shot_value[t, int(clock == 1), :, at]
+        parts, unseen = [(rates.h, ends("turnover"))], 1 - rates.h
+        for place in sorted(range(len(zones)), key=lambda z: -worth[z]):  # the best look first
+            if worth[place] > solution.wait_value[t, clock, at]:
+                look = 1.0 if clock == 1 or t == 1 else zones[place].look
+                parts.append((unseen * look, shot(t, clock, m, place)))
+                unseen *= 1 - look
+        return mix(*parts, (unseen, waited))
+
+    return dict(play(seconds, SHOT_CLOCK, margin, "none"))
+
+
+@pytest.mark.parametrize(
+    ("rule_set", "foul", "state"),
+    [("B", "trailing", (24, -4)), ("D", "any", (40, 2))],
+)
+def test_the_shares_equal_exact_values(
+    rule_set: str, foul: FoulRule, state: tuple[int, int]
+) -> None:
+    solution, n_games = _solved(rule_set, foul), 100_000
+    exact = _exact_shares(solution, *state)
+    assert sum(exact.values()) == pytest.approx(1.0, abs=1e-12)
+    shares = _play(solution, *state, n_games=n_games).first_possession
+    assert set(exact) <= set(shares)
+    for kind, share in shares.items():
+        if exact.get(kind, 0.0) == 0.0:
+            assert share == 0.0, kind
+        else:
+            _assert_close(share, exact[kind], n_games)
+    # The states reach shots, turnovers and fouls on purpose, so each of these is tested.
+    common = {kind for kind, share in exact.items() if share > 0.02}
+    assert common >= ({"2", "4", "turnover"} if rule_set == "B" else {"foul", "turnover"})
 
 
 @pytest.mark.parametrize(

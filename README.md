@@ -5,7 +5,7 @@ if the court had a four-point line, how far out could it go, and what would five
 six-point shots do to the end of a close game?
 
 Status: pre-release (0.1.0.dev0). The shot-data half and the line calibration work today. The
-late-game solver is not written yet, and the API will change.
+late-game solver is written and has not been run on real games yet. The API will change.
 
 ## What the data says so far
 
@@ -42,10 +42,12 @@ fraction, so a recorded 3 s can be anything from 3.0 to 3.9 s.
 - What-if make rates for five- and six-point lines. They are assumed, because the data does
   not support a rate that far out.
 - Shooter concentration, grouped by player ID.
+- A solver for the last 120 s of a close game, which gives exact win chances under any set of
+  scoring lines, and simulated games to check it. Both have run on made-up rates and games only.
 - A synthetic shot generator with a known make-rate curve, for testing without real data.
-- Five matplotlib figures.
+- Seven matplotlib figures.
 
-Planned for 0.1: an end-of-game solver.
+Planned for 0.1: the first run of the late-game solver on real games.
 
 ## Install
 
@@ -91,6 +93,7 @@ uv run python experiments/multi_point/fetch_data.py
 uv run python experiments/multi_point/recon_check.py
 uv run python experiments/multi_point/part1_figures.py
 uv run python experiments/multi_point/part2_calibration.py
+uv run python experiments/multi_point/part2_solver.py
 uv run pytest -m data
 ```
 
@@ -101,6 +104,8 @@ then draws the post's three figures into `runs/part1`. `part2_calibration.py` re
 four-point line with 1,000 bootstrap draws, compares every result with `part2_numbers.json`,
 and draws two figures into `runs/part2`. It takes about 10 minutes on a laptop.
 `experiments/multi_point/results/part2-calibration.md` reports what it gave.
+`part2_solver.py` solves the last 120 s with and without the deep lines, and until its first run on
+real games has written `part2_solver_numbers.json` it stops with a message that says so.
 
 ## Limitations
 

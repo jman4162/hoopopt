@@ -85,8 +85,10 @@ class Solution:
     offense, unless it loses the ball, takes the look with the highest ``shot_value`` if that is
     above ``wait_value``, and waits if it is equal. Every zone has a look with 1 s left or at a
     shot clock of 1. Where a result is certain the values are exactly 0 or 1, so a plain
-    comparison finds those ties. A shot clock of 0 is no state, and at 0 s there is nothing to
-    choose: the values there are NaN, and ``fouls`` is false.
+    comparison finds those ties. Elsewhere each step of the calculation rounds by about 1e-16, so
+    where two choices differ by no more than that, the stored one is arbitrary. A shot clock of 0
+    is no state, and at 0 s there is nothing to choose: the values there are NaN, and ``fouls`` is
+    false.
     """
 
     rates: LateRates
@@ -104,7 +106,8 @@ class Solution:
 
         ``seconds`` is the time left (0 to 120), ``margin`` the offense's lead in points (-20 to
         20) and ``shot_clock`` in seconds (1 to 24). Raises ``ValueError``, naming the input, for
-        values that are not whole or lie outside these ranges. Larger margins count as decided.
+        values that are not whole or lie outside these ranges. That includes a margin beyond 20,
+        which ``solve`` itself counts as decided, a win for the team ahead.
         """
         t = _whole_numbers("seconds", seconds, 0, MAX_SECONDS)
         m = _whole_numbers("margin", margin, -MARGIN_CAP, MARGIN_CAP)

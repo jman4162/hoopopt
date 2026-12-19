@@ -139,7 +139,7 @@ class CellTest:
     share of offenses that won, both probabilities and NaN where ``n`` (possessions) is 0.
     ``average_gap`` is the mean size of the gaps weighted by ``n``, and ``trailing_bias`` the mean
     signed gap (predicted minus actual) weighted by ``n`` over margins -6 to -1; both are
-    probabilities. ``passed`` is whether both are at most ``MAX_GAP``.
+    probabilities. ``passed`` is whether both are at most ``MAX_GAP`` in size.
     """
 
     margin: NDArray[np.int64]
