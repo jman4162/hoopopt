@@ -44,7 +44,7 @@ from hoopopt.shots.adjusted import AdjustedDesign  # noqa: E402
 from hoopopt.shots.calibration import order_percentile  # noqa: E402
 from hoopopt.simulation.endgame import Zone, solve  # noqa: E402
 from hoopopt.simulation.monte_carlo import simulate_games  # noqa: E402
-from hoopopt.simulation.rates import LateRates  # noqa: E402
+from hoopopt.simulation.rates import ClosePossessions, LateRates  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EXPERIMENT_DIR = REPO_ROOT / "experiments" / "multi_point"
@@ -211,16 +211,20 @@ def _spy(solver: ModuleType, patch: pytest.MonkeyPatch) -> list[Call]:
     return calls
 
 
-@pytest.fixture(scope="module")
-def done(
+def _complete(
     solver: ModuleType,
     files: MadeUpFiles,
     setup: Callable[..., Any],
-    tmp_path_factory: pytest.TempPathFactory,
+    folder: Path,
+    **changed: Callable[..., Any],
 ) -> Any:
-    """One complete run with ``--update-numbers``, with the library calls it made."""
-    folder = tmp_path_factory.mktemp("done")
+    """One complete run with ``--update-numbers``, with the library calls it made.
+
+    ``changed`` replaces functions of the script by name.
+    """
     with setup(files, folder / "numbers.json") as patch:
+        for name, function in changed.items():
+            patch.setattr(solver, name, function)
         calls = _spy(solver, patch)
         printed = _run(solver, files, folder / "out", "--update-numbers")
 
@@ -237,6 +241,47 @@ def done(
         results=results("run_all")[0],
         sample=results("late_sample")[0],
         point=results("point_estimates")[0],
+    )
+
+
+@pytest.fixture(scope="module")
+def done(
+    solver: ModuleType,
+    files: MadeUpFiles,
+    setup: Callable[..., Any],
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Any:
+    """The made-up seasons as they are. Chance decides whether the solver passes on 2024-25."""
+    return _complete(solver, files, setup, tmp_path_factory.mktemp("done"))
+
+
+def _season_like_the_solver(numbers: Any) -> ClosePossessions:
+    """2024-25 possessions that win as often as the solver says, to 1.25 points in every cell."""
+    win = solve(LateRates(**numbers["rates"]), _zones(numbers, "A"), foul="trailing").win
+    rows = [
+        (start, margin, i < round(40 * win[start, 24, margin + 20]))
+        for start in (12, 45, 90)
+        for margin in range(-8, 9)
+        for i in range(40)
+    ]
+    start_s, margins, won = (np.array(column) for column in zip(*rows, strict=True))
+    season = np.full(len(rows), "2024-25")
+    return ClosePossessions(start_s, margins, won, game=np.arange(len(rows)), season=season)
+
+
+@pytest.fixture(scope="module")
+def passing(
+    solver: ModuleType,
+    files: MadeUpFiles,
+    setup: Callable[..., Any],
+    done: Any,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Any:
+    """A complete run on a 2024-25 season that is made to pass the test on real games."""
+    held = _season_like_the_solver(done.numbers)
+    folder = tmp_path_factory.mktemp("passing")
+    return _complete(
+        solver, files, setup, folder, close_possessions=lambda possessions, events: held
     )
 
 
@@ -258,6 +303,8 @@ def _only_progress(printed: str) -> bool:
 # --- a second count of the raw rows ---------------------------------------------------------
 # Nothing in this part calls the package. It follows the amendment and the plan's readings 1 to 9.
 
+TECHNICAL = (11, 12, 13, 16, 17, 18, 19, 25, 30, 32, 33)  # foul codes
+
 
 @dataclass
 class Recount:
@@ -273,6 +320,9 @@ class Recount:
     # season, game, start second, margin, whether the offense won
     possessions: list[tuple[str, str, int, int, bool]] = field(default_factory=list)
     dropped: Counter[str] = field(default_factory=Counter)
+    out_of: Counter[str] = field(default_factory=Counter)
+    trips: Counter[str] = field(default_factory=Counter)  # by foul code
+    calibration: Counter[str] = field(default_factory=Counter)
     games: int = 0
 
     def add(self, rate: str, success: bool) -> None:
@@ -300,10 +350,21 @@ def recount(folder: Path, years: tuple[int, ...]) -> Recount:
             (s["GAME_ID"], s["GAME_EVENT_ID"]): s
             for s in read_rows(source_path(folder, "shotdetail", year))
         }
+        for s in shots.values():
+            clock = 60 * int(s["MINUTES_REMAINING"]) + int(s["SECONDS_REMAINING"])
+            feet = math.hypot(int(s["LOC_X"]), int(s["LOC_Y"])) / 10
+            if s["SHOT_TYPE"].startswith("3") and feet < 34 and clock > 3:
+                late = s["PERIOD"] == "4" and clock <= 120
+                out.calibration["fitted"] += 1
+                out.calibration["fitted_late"] += late
+                out.calibration["fitted_32_to_34_ft"] += feet >= 32
+                out.calibration["fitted_32_to_34_ft_late"] += feet >= 32 and late
         possessions = _by_game(read_rows(source_path(folder, "pbpstats", year)), "GAMEID")
         events = _by_game(read_rows(source_path(folder, "nbastats", year)), "GAME_ID")
         for game, rows in events.items():
             out.games += 1
+            for count in ("games_without_possessions", "games_without_winner"):
+                out.out_of[count] += 1
             _recount_game(out, f"{year}-{(year + 1) % 100}", game, rows, possessions[game], shots)
     return out
 
@@ -369,6 +430,7 @@ def _recount_game(
         if not 1 <= start <= 120:
             continue
         out.dropped["possessions_with_two_records"] += len(records[key]) > 1
+        out.out_of["possessions_with_two_records"] += 1
         if abs(margin) <= 8:
             out.turnovers += int(p["TURNOVERS"]) - ("Shot Clock" in p["EVENTS"])
             out.seconds += start - end
@@ -383,6 +445,8 @@ def _recount_game(
             points = 1 if e["type"] == 3 else 3 if e["three"] else 2
             other = away if e["team"] == home else home
             out.dropped["makes_with_wrong_score"] += e["step"] != {e["team"]: points, other: 0}
+            out.out_of["makes_with_wrong_score"] += 1
+        out.out_of["attempts_without_team"] += shot_or_trip
         if not (shot_or_trip and close):
             continue
         group = ""
@@ -396,10 +460,13 @@ def _recount_game(
                     if late[j]["type"] == 6
                     and late[j]["team"] not in ("", e["team"])
                     and late[j]["clock"] == e["clock"]
-                    and late[j]["action"] not in (11, 12, 13, 16, 17, 18, 19, 25, 30, 32)
+                    and late[j]["action"] not in TECHNICAL
                 ]
                 out.dropped["free_throws_without_foul"] += not behind
+                out.out_of["free_throws_without_foul"] += 1
+                out.trips[str(late[behind[-1]]["action"]) if behind else "none"] += 1
         else:
+            out.out_of["events_without_shot"] += 1
             shot = shots.get((game, e["number"]))
             if shot is None:
                 out.dropped["events_without_shot"] += 1
@@ -417,6 +484,8 @@ def _recount_game(
                 out.threes[rate].append((game, e["number"], made))
                 group = "" if made else "r3"
         if group:
+            out.out_of["misses_without_rebound"] += 1
+            out.out_of["rebounds_at_zero"] += 1
             following = next((n for n in late[i + 1 :] if n["type"] in (1, 2, 3, 4)), None)
             if following is None or following["type"] != 4 or not following["team"]:
                 out.dropped["misses_without_rebound"] += 1
@@ -429,7 +498,7 @@ def _recount_game(
         if e["type"] == 3 and e["action"] == 11:
             for j in range(i - 1, -1, -1):
                 f = late[j]
-                technical = f["action"] in (11, 12, 13, 16, 17, 18, 19, 25, 30, 32)
+                technical = f["action"] in TECHNICAL
                 if f["type"] == 6 and f["team"] != e["team"] and f["clock"] == e["clock"]:
                     if technical:
                         continue
@@ -457,13 +526,15 @@ def _recount_game(
                     out.waits.append(first["start"] - f["clock"])
 
     numbers = {r["EVENTNUM"] for r in rows if r["EVENTMSGTYPE"] in ("1", "2")}
-    out.dropped["shots_without_event"] += sum(
-        s["PERIOD"] == "4"
-        and 60 * int(s["MINUTES_REMAINING"]) + int(s["SECONDS_REMAINING"]) <= 120
-        and number not in numbers
+    late_shots = [
+        number
         for (g, number), s in shots.items()
         if g == game
-    )
+        and s["PERIOD"] == "4"
+        and 60 * int(s["MINUTES_REMAINING"]) + int(s["SECONDS_REMAINING"]) <= 120
+    ]
+    out.dropped["shots_without_event"] += sum(number not in numbers for number in late_shots)
+    out.out_of["shots_without_event"] += len(late_shots)
 
 
 @pytest.fixture(scope="module")
@@ -485,6 +556,7 @@ def test_the_files_hold_every_case_of_the_readings(files: MadeUpFiles) -> None:
         "team turnover",
         "technical",
         "technical between foul and free throws",
+        "bench technical",
         "flagrant",
         "clear path",
         "one of one",
@@ -558,6 +630,28 @@ def test_counts_match_a_second_count(counted: Recount, done: Any) -> None:
     }
     assert sum(v > 0 for v in sample["dropped"].values()) == len(sample["dropped"]) - 1
     assert sample["dropped"]["attempts_without_team"] == 0
+    assert list(sample["dropped_out_of"]) == list(sample["dropped"])
+    assert sample["dropped_out_of"] == dict(counted.out_of)
+    assert sample["trips_by_foul_code"] == dict(counted.trips)
+    assert {"1", "2", "3", "28", "none"} <= set(counted.trips)
+    assert sum(counted.trips.values()) == counted.out_of["free_throws_without_foul"]
+
+
+def test_the_calibrations_late_threes_match_a_second_count(counted: Recount, done: Any) -> None:
+    count = done.numbers["sample"]["calibration_threes"]
+    assert count == dict(counted.calibration) and len(count) == 4
+    assert count["fitted"] == done.point.fitted.design.n
+    assert 0 < count["fitted_32_to_34_ft_late"] < count["fitted_32_to_34_ft"]
+    assert count["fitted_32_to_34_ft_late"] < count["fitted_late"] < count["fitted"]
+
+
+def test_shots_that_are_not_the_calibrations_stop_the_run(solver: ModuleType, done: Any) -> None:
+    (call,) = done.named("late_sample")
+    shots = call.given["shots"]
+    solver.calibration_threes(done.point, shots)
+    for other in (shots.reverse(), shots.filter(pl.col("season") != "2021-22")):
+        with pytest.raises(SystemExit, match="calibration was fit to"):
+            solver.calibration_threes(done.point, other)
 
 
 def test_moves_make_expected_makes_equal_actual_makes(counted: Recount, done: Any) -> None:
@@ -601,7 +695,10 @@ def replaced(
     setup: Callable[..., Any],
     tmp_path_factory: pytest.TempPathFactory,
 ) -> Any:
-    """A run in which every make of 2024-25 is a miss, every miss a make, and the losers win."""
+    """A run in which every make of 2024-25 is a miss, every miss a make, and the losers win.
+
+    The solver has to fail this season: a team it gives 95% wins about 5% of the time.
+    """
     folder = tmp_path_factory.mktemp("replaced")
     shutil.copytree(files.folder / "shufinskiy", folder / "shufinskiy")
     shots = source_path(folder, "shotdetail", TEST_YEAR)
@@ -625,11 +722,7 @@ def replaced(
     for path, rows in ((shots, shot_rows), (events, event_rows)):
         sha256[path.name] = write_rows(path, rows, list(rows[0]))
     changed = replace(files, folder=folder, sha256=sha256)
-    with setup(changed, folder / "numbers.json") as patch:
-        patch.setattr(solver, "render", lambda *args: None)
-        printed = _run(solver, changed, folder / "out", "--update-numbers")
-    numbers = json.loads((folder / "numbers.json").read_text())
-    return SimpleNamespace(files=changed, numbers=numbers, printed=printed)
+    return _complete(solver, changed, setup, folder)
 
 
 def test_2024_25_never_reaches_a_rate_or_the_tuning(done: Any, replaced: Any) -> None:
@@ -669,7 +762,7 @@ def test_the_late_sample_holds_training_seasons_only(done: Any) -> None:
 @pytest.mark.parametrize("table", ["possessions", "events", "shots"])
 @pytest.mark.parametrize("column", ["game_id", "season"])
 def test_a_row_of_2024_25_stops_the_run_before_the_rates(
-    table: str, column: str, solver: ModuleType, files: MadeUpFiles, tmp_path: Path, done: Any
+    table: str, column: str, solver: ModuleType, done: Any
 ) -> None:
     (call,) = done.named("late_sample")
     tables = {name: call.given[name] for name in ("possessions", "events", "shots")}
@@ -720,7 +813,7 @@ def _by_hand(
 
 
 def test_real_game_test_uses_only_2024_25(
-    solver: ModuleType, counted: Recount, counted_test: Recount, done: Any
+    counted: Recount, counted_test: Recount, done: Any
 ) -> None:
     test = done.numbers["real_game_test"]
     assert test["season"] == "2024-25"
@@ -743,8 +836,8 @@ def test_real_game_test_uses_only_2024_25(
     def same(row: dict[str, Any], predicted: Any, possessions: Any) -> Any:
         average, bias, cells = _by_hand(predicted, possessions)
         assert row["possessions"] == len(possessions)
-        assert row["average_gap_pct_points"] == pytest.approx(average, abs=1e-6)
-        assert row["trailing_bias_pct_points"] == pytest.approx(bias, abs=1e-6)
+        assert row["average_gap_pct_points"] == _close(average)
+        assert row["trailing_bias_pct_points"] == _close(bias)
         return average, bias, cells
 
     average, bias, cells = same(test, chance["trailing"], counted_test.possessions)
@@ -762,26 +855,78 @@ def test_real_game_test_uses_only_2024_25(
     }
     same(test["training_win_share"], share, counted_test.possessions)
 
-    assert list(test["short_deficits"]) == ["3", "4", "5", "6"]
+    # The amendment's deficits of 3 to 6, and the two starts that its last section singles out.
+    assert list(test["short_deficits"]) == ["0", "1", "3", "4", "5", "6"]
     for deficit, row in test["short_deficits"].items():
-        n, predicted, actual = cells[0, -int(deficit)]
+        n, predicted, actual = cells.get((0, -int(deficit)), (0, None, None))
         assert row["possessions"] == n
-        assert row["predicted_pct_points"] == pytest.approx(predicted, abs=1e-6)
-        assert row["actual_pct_points"] == pytest.approx(actual, abs=1e-6)
+        assert row["predicted_pct_points"] == _close(predicted)
+        assert row["actual_pct_points"] == _close(actual)
     assert len(test["cells"]) == 51
     for row in test["cells"]:
         place = ([[1, 24], [25, 60], [61, 120]].index(row["seconds_left"]), row["margin"])
         n, predicted, actual = cells.get(place, (0, None, None))
         assert row["possessions"] == n
-        assert row["predicted_pct_points"] == pytest.approx(predicted, abs=1e-6)
-        assert row["actual_pct_points"] == pytest.approx(actual, abs=1e-6)
+        assert row["predicted_pct_points"] == _close(predicted)
+        assert row["actual_pct_points"] == _close(actual)
 
 
-def test_a_failed_real_game_test_is_a_result(solver: ModuleType, done: Any) -> None:
-    # 120 made-up games leave 17 possessions to a cell, so chance alone fails this season.
-    assert done.numbers["real_game_test"]["passed"] is False
-    assert "failed" in done.printed
-    assert "main_result" in done.numbers and (done.folder / "out" / "solver-check.webp").is_file()
+def test_a_failed_real_game_test_is_a_result(replaced: Any) -> None:
+    test = replaced.numbers["real_game_test"]
+    assert test["passed"] is False and test["average_gap_pct_points"] > 20
+    assert "the solver failed" in replaced.printed and "passed" not in replaced.printed
+    assert "main_result" in replaced.numbers
+    for name in ("solver-check", "comeback-gain"):
+        assert (replaced.folder / "out" / f"{name}.webp").is_file()
+    # The gaps of the short deficits print, and neither of the two shares.
+    for deficit, row in test["short_deficits"].items():
+        start = "tied" if deficit == "0" else f"trailing by {deficit}"
+        line = _line(replaced.printed, f"{start}, {row['possessions']} possessions:")
+        gap = row["predicted_pct_points"] - row["actual_pct_points"]
+        assert line.endswith(f"possessions: predicted minus actual {gap:+.2f}")
+    assert not re.search(
+        r"actual \d|predicted \d|from \d+\.\d+ to|Win chances under", replaced.printed
+    )
+
+
+def test_a_pass_goes_through_to_the_text_and_the_figures(done: Any, passing: Any) -> None:
+    numbers, text, test = passing.numbers, passing.printed, passing.numbers["real_game_test"]
+    assert test["passed"] is True and test["possessions"] == 51 * 40
+    assert test["average_gap_pct_points"] <= 1.25 and abs(test["trailing_bias_pct_points"]) <= 1.25
+    for section in set(numbers) - {"real_game_test"}:
+        assert numbers[section] == done.numbers[section], section
+
+    assert "the solver passed" in text and "failed" not in text
+    assert "changes between rule sets only" not in text
+    for deficit, row in test["short_deficits"].items():
+        start = "tied" if deficit == "0" else f"trailing by {deficit}"
+        line = _line(text, f"{start}, 40 possessions:")
+        shares = (f"{row[f'{side}_pct_points']:.2f}" for side in ("predicted", "actual"))
+        assert line.endswith("predicted {}, actual {}".format(*shares))
+    row = numbers["main_result"]["trailing"]
+    levels = f"from {row['A_pct_points']:.2f} to {row['B_pct_points']:.2f}"
+    assert _line(text, "only a trailing defense fouls").endswith(levels)
+    section = _section(text, "Win chances under A")
+    levels_by_row = re.findall(r"^ +(\d+) +(\d+)  (\S+) (\S+)$", section, re.M)
+    assert levels_by_row == [
+        (s, d, *(f"{row['trailing'][f'{name}_pct_points']:.2f}" for name in "AB"))
+        for s, rows in numbers["table"].items()
+        for d, row in rows.items()
+    ]
+    shares = numbers["possession_endings"]["shares"]["B"].items()
+    assert _line(text, "B: ") == "B: " + ", ".join(f"{k} {100 * v:.1f}%" for k, v in shares)
+
+    cells = passing.named("solver_check_figure")[0].given["test"]
+    assert cells.passed and cells.n.tolist() == [40] * 51
+    for name in ("solver-check", "comeback-gain"):
+        path = passing.folder / "out" / f"{name}.webp"
+        assert path.is_file() and text.index("Main result") < text.index(str(path))
+
+
+def _line(text: str, start: str) -> str:
+    """The one line of ``text`` that starts with ``start``, without its indent."""
+    (found,) = [row.strip() for row in text.splitlines() if row.strip().startswith(start)]
+    return found
 
 
 LEVEL = re.compile(r"(A|B|[CD]_\w+|predicted|actual|simulated)_pct_points")
@@ -905,8 +1050,9 @@ def _win(
     return 100 * float(solution.win[seconds, 24, 20 - deficit])
 
 
-def _close(value: float) -> Any:
-    return pytest.approx(value, abs=2e-6)
+def _close(value: float | None) -> Any:
+    """Equal but for the rounding of the file's rates to 8 decimals, which moves a win chance."""
+    return pytest.approx(value, abs=1e-5)
 
 
 def test_deep_rates_come_from_the_calibration(files: MadeUpFiles, done: Any) -> None:
@@ -996,24 +1142,38 @@ def test_the_main_result_is_its_row_of_the_table(done: Any) -> None:
             assert row[foul][key] == value
 
 
-def test_possession_endings_come_from_the_simulation(solver: ModuleType, done: Any) -> None:
+def test_possession_endings_come_from_the_simulation(done: Any) -> None:
     n, endings = done.numbers, done.numbers["possession_endings"]
     assert (endings["seconds_left"], endings["deficit"]) == (24, 4)
     assert endings["simulated_games"] == N_GAMES
     runs = {"A": ("A", "central"), "B": ("B", "central")}
     runs |= {f"{s}_{scenario}": (s, scenario) for s in "CD" for scenario in SCENARIOS}
     assert set(endings["shares"]) == set(runs)
-    rates = LateRates(**n["rates"])
-    for name, (rule_set, scenario) in runs.items():
-        solution = solve(rates, _zones(n, rule_set, scenario=scenario), foul="trailing")
-        games = simulate_games(solution, seconds=24, margin=-4, n_games=N_GAMES, seed=SEED)
+    # The last eight simulations made them, each from the zones of its rule set. Games played again
+    # from the file's rounded rates could differ, since one draw that tips changes all that follow.
+    simulated = done.named("simulate_games")
+    assert len(simulated) == 2 + len(runs)
+    for (name, (rule_set, scenario)), call in zip(runs.items(), simulated[2:], strict=True):
+        solution = call.given["solution"]
+        for zone, want in zip(solution.zones, _zones(n, rule_set, scenario=scenario), strict=True):
+            assert vars(zone) == pytest.approx(vars(want), abs=1e-7), name
+        assert vars(solution.rates) == pytest.approx(n["rates"], abs=1e-7)
         shares = endings["shares"][name]
         assert sum(shares.values()) == pytest.approx(1, abs=1e-6)
-        # Rates read back from the file are rounded, which can tip one random draw in a million.
-        assert shares == pytest.approx(dict(games.first_possession), abs=1e-3), name
-    for call in done.named("simulate_games"):
+        assert shares == pytest.approx(dict(call.result.first_possession), abs=1e-8), name
+    for call in simulated:
         assert call.given["seed"] == SEED and call.given["n_games"] == N_GAMES
+        assert (call.given["seconds"], call.given["margin"]) == (24, -4)
         assert call.given["solution"].foul == "trailing"
+
+
+def test_the_simulation_gap_is_simulated_minus_exact(done: Any) -> None:
+    rows, main = done.numbers["checks"]["simulation"], done.numbers["main_result"]["trailing"]
+    assert list(rows) == ["A", "B"]
+    for rule_set, row in rows.items():
+        gap = row["simulated_pct_points"] - main[f"{rule_set}_pct_points"]
+        assert row["gap_pct_points"] == pytest.approx(gap, abs=1e-7) and abs(gap) <= 0.5
+        assert row["gap_pct_points"] != 0
 
 
 # --- the interval draws ---------------------------------------------------------------------
@@ -1076,9 +1236,22 @@ def test_draws_with_other_weights_stop_the_run(
         solver.check_draws(done.point, replace(call.result, **{part: changed}), weights)
 
 
-def test_each_draw_uses_its_own_games_and_model(
-    solver: ModuleType, done: Any, drawn: list[dict[str, int]]
+def test_wrong_draw_weights_stop_the_run_before_2024_25_is_scored(
+    solver: ModuleType, files: MadeUpFiles, setup: Callable[..., Any], tmp_path: Path
 ) -> None:
+    right, numbers, printed = solver.draw_weights, tmp_path / "numbers.json", io.StringIO()
+    with setup(files, numbers) as patch:
+        patch.setattr(solver, "draw_weights", lambda *args: np.roll(right(*args), 1, axis=1))
+        for name in ("real_game_test", "close_possessions", "main_result"):
+            patch.setattr(solver, name, lambda *args: pytest.fail("the season was scored"))
+        with contextlib.redirect_stdout(printed), pytest.raises(SystemExit, match="draw 0"):
+            solver.main(
+                ["--raw-dir", str(files.folder), "--out-dir", str(tmp_path), "--update-numbers"]
+            )
+    assert _only_progress(printed.getvalue()) and not numbers.exists()
+
+
+def test_each_draw_uses_its_own_games_and_model(done: Any, drawn: list[dict[str, int]]) -> None:
     ids = done.sample.game_ids.tolist()
     (boot,) = done.named("bootstrap_calibration")
     estimates, tunings = done.named("estimate_rates"), done.named("tune_looks")
@@ -1281,6 +1454,15 @@ def test_the_rule_commits_are_in_the_history_and_touch_the_rules(solver: ModuleT
         "7fe42ac6f1d085e6e7888788a11d8b73b47631ca": PREREGISTRATION,
         "19e3addac5a20b2e8b6710345e7a3638b53ca110": PREREGISTRATION,
         "c994e11bfa61145a72d2196806bd7a605d824b75": PLAN,
+        "3ebd4d96e005c772b83b163a5818e2df9ae89d9e": PREREGISTRATION,
+        "bd12037784211241cf6c618c8014790f8e52ab17": PREREGISTRATION,
+    }
+    assert solver.RULE_COMMITS == {
+        "7fe42ac6f1d085e6e7888788a11d8b73b47631ca": "Amendment 2",
+        "19e3addac5a20b2e8b6710345e7a3638b53ca110": "settled after the layout check",
+        "c994e11bfa61145a72d2196806bd7a605d824b75": "the plan's readings",
+        "3ebd4d96e005c772b83b163a5818e2df9ae89d9e": "what made-up games showed",
+        "bd12037784211241cf6c618c8014790f8e52ab17": "foul codes and the effect of k",
     }
     assert set(solver.RULE_COMMITS) == set(claimed)
     try:
@@ -1390,7 +1572,7 @@ def test_a_line_that_is_never_used_must_change_nothing(
 
 
 def test_the_no_line_check_runs_on_made_up_and_measured_rates(
-    solver: ModuleType, files: MadeUpFiles, setup: Callable[..., Any], tmp_path: Path, done: Any
+    solver: ModuleType, done: Any
 ) -> None:
     idle = [
         c.given["rates"]
@@ -1484,8 +1666,8 @@ def test_the_steps_run_in_order(done: Any) -> None:
         "late_sample",
         "tune_looks",
         "simulate_games",
-        "close_possessions",
         "bootstrap_calibration",
+        "close_possessions",
         "write_numbers",
         "describe",
         "solver_check_figure",
@@ -1501,8 +1683,8 @@ def test_the_steps_run_in_order(done: Any) -> None:
         "check_training_only",
         "game_places",
         "check_simulation",
-        "close_possessions",
         "check_draws",
+        "close_possessions",
     )
     ran = [names.index(name) for name in checks]
     assert ran == sorted(ran)
@@ -1511,7 +1693,7 @@ def test_the_steps_run_in_order(done: Any) -> None:
     assert names.index("solve") > last_layout  # step 3, on made-up rates
     assert names.index("solve") < names.index("load_fit_shots")
 
-    # 2024-25 is read once for its first quarters and once after the simulation check.
+    # 2024-25 is read once for its first quarters and once after every check.
     for reader in ("read_possessions", "read_events"):
         of_test = [
             i
@@ -1519,7 +1701,7 @@ def test_the_steps_run_in_order(done: Any) -> None:
             if c.name == reader and "2024" in str(c.given["path"])
         ]
         assert len(of_test) == 2
-        assert of_test[0] < last_layout and names.index("simulate_games") < of_test[1]
+        assert of_test[0] < last_layout and names.index("check_draws") < of_test[1]
     assert [str(p)[-11:-7] for c in done.named("read_shots") for p in c.given["paths"]] == [
         "2020",
         "2021",
@@ -1569,7 +1751,10 @@ def test_numbers_file_round_trip(
             ({"table": {}}, "keys differ"),
             ({"rates": {**rates, "k": rates["k"] + 1}}, "rates/k: the difference is 1"),
             ({"rates": {**rates, "k": float(rates["k"])}}, "rates/k: the values differ in type"),
-            ({"real_game_test": {**test, "passed": True}}, "passed: the values differ"),
+            (
+                {"real_game_test": {**test, "passed": not test["passed"]}},
+                "passed: the values differ",
+            ),
             ({"rates": 3}, "rates: the values differ in type"),
         ):
             pinned.write_text(json.dumps(json.loads(done.text) | change))
@@ -1583,16 +1768,26 @@ def test_fewer_draws_skip_the_intervals_and_say_so(
 ) -> None:
     pinned, fewer = tmp_path / "numbers.json", ("--n-draws", "2")
     pinned.write_text(done.text)
+    measure = solver.measure
+
+    def better_fours(*args: Any) -> Any:
+        own, tuned = measure(*args)
+        if len(args) < 6:  # the full data, which no weight goes with
+            return own, tuned
+        return replace(own, deep=replace(own.deep, four=0.95)), tuned
+
     with setup(files, pinned) as patch:
+        # Every draw makes nearly all its fours, so the change lies below its interval in every row
+        # in which the leading team may not foul to stop them.
+        patch.setattr(solver, "measure", better_fours)
         calls = _spy(solver, patch)
         printed = _run(solver, files, tmp_path / "out", *fewer)
         (results,) = [c.result for c in calls if c.name == "run_all"]
         patch.setattr(solver, "run_all", lambda *args: results)
         assert "skipped the pinned intervals" in printed and "2 draws" in printed
-        # Two draws miss some of the changes. The text says so and the figure shows them.
-        count = _outside(results.numbers)
-        assert count["trailing"] > 0
-        assert f"outside its interval in {count['trailing']} of 36 rows" in printed
+        # The text says so, and the figure shows the curves outside their bands.
+        assert _outside(results.numbers)["trailing"] == 36
+        assert "outside its interval in 36 of 36 rows when a trailing defense fouls" in printed
         assert "comeback-gain.webp" in printed
         wrong = json.loads(done.text)
         wrong["tuning"]["log_loss"][3]["log_loss"] += 0.001
@@ -1642,11 +1837,18 @@ def test_the_run_refuses_to_start_without_a_numbers_file_or_all_draws(
             _run(solver, files, tmp_path)
         with pytest.raises(SystemExit, match=f"needs {N_DRAWS} draws"):
             _run(solver, files, tmp_path, "--update-numbers", "--n-draws", "3")
+        patch.setattr(solver, "read_assumptions", lambda path: pytest.fail("work began"))
+        (tmp_path / "numbers.json").write_text("{}")
+        for draws in ("0", "-1"):
+            for flags in ((), ("--update-numbers",)):
+                with pytest.raises(SystemExit, match="--n-draws must be at least 1"):
+                    _run(solver, files, tmp_path, "--n-draws", draws, *flags)
 
 
 def test_every_number_is_finite_and_percentages_are_marked(done: Any) -> None:
     empty = {p for p, v in _leaves(done.numbers) if v is None}
-    assert all(re.fullmatch(r"/real_game_test/cells/\d+/\w+_pct_points", p) for p in empty)
+    without_games = r"/real_game_test/(cells|short_deficits)/\d+/\w+_pct_points"
+    assert all(re.fullmatch(without_games, p) for p in empty)
     for path, value in _leaves(done.numbers):
         if isinstance(value, float):
             assert math.isfinite(value), path
@@ -1669,15 +1871,12 @@ def test_the_settings_are_those_of_the_amendment(done: Any) -> None:
     }
 
 
-def test_the_printed_results_are_those_of_the_file(solver: ModuleType, done: Any) -> None:
-    numbers = json.loads(done.text)
-    numbers["real_game_test"]["passed"] = True
-    text = solver.describe(numbers)
+def test_the_printed_results_are_those_of_the_file(passing: Any) -> None:
+    numbers, text = passing.numbers, passing.printed
     main, boot = numbers["main_result"], numbers["bootstrap"]["main_result"]
 
     def line(start: str) -> str:
-        (found,) = [row for row in text.splitlines() if row.strip().startswith(start)]
-        return found
+        return _line(text, start)
 
     def change(row: Any, ends: Any = None) -> str:
         text = f"{row['change_pct_points']:+.2f}"
@@ -1691,7 +1890,7 @@ def test_the_printed_results_are_those_of_the_file(solver: ModuleType, done: Any
         for key in ("A_pct_points", "B_pct_points"):
             assert f"{main[name][key]:.2f}" in line(label)
     assert change(main["worth_three"], boot["worth_three"]) in line("new look worth three")
-    assert change(main["no_move"]) in line("no late-game move")
+    assert change(main["no_move"]) in line("no late-game move, an optimistic case:")
     for end, multiple in (("low", "0.5"), ("high", "2")):
         assert change(main["deep_looks"][end]) in line(f"deep looks at {multiple} times")
     for name in ("trailing", "any"):
@@ -1702,8 +1901,8 @@ def test_the_printed_results_are_those_of_the_file(solver: ModuleType, done: Any
         assert shown in line(f"{name}:")
 
     def table_row(heading: str) -> str:
-        (section,) = [part for part in text.split("\n\n") if part.startswith(heading)]
-        (found,) = [row for row in section.splitlines() if re.match(r" +60 +3 ", row)]
+        rows = _section(text, heading).splitlines()
+        (found,) = [row for row in rows if re.match(r" +60 +3 ", row)]
         return found
 
     row, ends = numbers["table"]["60"]["3"], numbers["bootstrap"]["table"]["60"]["3"]
@@ -1722,6 +1921,106 @@ def test_the_printed_results_are_those_of_the_file(solver: ModuleType, done: Any
     test = numbers["real_game_test"]
     assert f"{test['average_gap_pct_points']:.2f}" in text
     assert f"{test['trailing_bias_pct_points']:+.2f}" in text
+
+
+def _section(text: str, start: str) -> str:
+    """The one part of ``text`` between blank lines that starts with ``start``."""
+    (found,) = [part for part in text.split("\n\n") if part.startswith(start)]
+    return found
+
+
+DROPPED = {
+    "events_without_shot": "field goals within 8 points without a row in the shot file",
+    "shots_without_event": "shots without a field goal in the event file",
+    "misses_without_rebound": "misses within 8 points without a rebound by a known team",
+    "rebounds_at_zero": "misses within 8 points rebounded at a recorded 0 s",
+    "free_throws_without_foul": 'free throws "1 of 2" within 8 points without a foul behind them',
+    "attempts_without_team": "shots and free throws without a known team",
+    "makes_with_wrong_score": "makes after which the recorded score is wrong",
+    "possessions_with_two_records": "possessions with two records",
+    "games_without_possessions": "games without possessions",
+    "games_without_winner": "games without a recorded winner",
+}
+
+
+@pytest.mark.parametrize("run", ["passing", "replaced"])
+def test_the_text_gives_every_count_of_the_training_files(
+    run: str, request: pytest.FixtureRequest
+) -> None:
+    of_run = request.getfixturevalue(run)
+    sample, text = of_run.numbers["sample"], of_run.printed
+    heading, *lines = _section(text, "What the training files").splitlines()
+    assert "120 s or less left in the fourth quarter" in heading
+    dropped, out_of = sample["dropped"], sample["dropped_out_of"]
+    assert list(dropped) == list(DROPPED)
+    assert lines[: len(DROPPED)] == [
+        f"  {label}: {dropped[name]} of {out_of[name]}" for name, label in DROPPED.items()
+    ]
+    trips = sample["trips_by_foul_code"]
+    total, codes, what = lines[len(DROPPED) : len(DROPPED) + 3]
+    assert "by the code of the foul behind them" in total
+    assert total.endswith(f": {sum(trips.values())} in all")
+    assert codes.strip() == ", ".join(
+        f"{'no foul' if code == 'none' else f'code {code}'}: {n}" for code, n in trips.items()
+    )
+    assert "2 is a shooting foul" in what and "1 and 28 are personal fouls" in what
+    late = sample["calibration_threes"]
+    (calibration,) = lines[len(DROPPED) + 3 :]
+    for part, whole in (
+        ("fitted_late", "fitted"),
+        ("fitted_32_to_34_ft_late", "fitted_32_to_34_ft"),
+    ):
+        share = 100 * late[part] / late[whole]
+        assert f"{late[part]} of {late[whole]} ({share:.1f}%)" in calibration
+    # The one count of 2024-25 stands with the test on real games.
+    held = of_run.numbers["real_game_test"]["games_without_winner"]
+    test = _section(text, "Test on real games, 2024-25")
+    assert f"  games without a recorded winner: {held}" in test.splitlines()
+
+
+def test_the_text_says_which_pairs_the_draws_chose(solver: ModuleType, done: Any) -> None:
+    numbers = json.loads(done.text)
+    numbers["bootstrap"]["chosen_pairs"] = [
+        {"a2": 0.02, "a3": 0.12, "draws": 2},
+        {"a2": 0.06, "a3": 0.04, "draws": 5},
+        {"a2": 0.08, "a3": 0.04, "draws": 1},
+    ]
+    losses = [row["log_loss"] for row in numbers["tuning"]["log_loss"]]
+    for a2, a3, ends in (
+        (0.06, 0.04, []),
+        (0.02, 0.06, ["a2 is the smallest"]),
+        (0.04, 0.12, ["a3 is the largest"]),
+        (0.12, 0.02, ["a2 is the largest", "a3 is the smallest"]),
+    ):
+        numbers["tuning"] |= {"a2": a2, "a3": a3}
+        text = solver.describe(numbers)
+        assert f"{min(losses):.5f} nats" in _line(
+            text, f"Looks per second: {a2:g} at a two, {a3:g}"
+        )
+        assert f"{max(losses):.5f} nats" in _line(text, "The highest log loss")
+        pairs = _line(text, "Pairs that the draws chose")
+        assert pairs.endswith("0.06 and 0.04 in 5 draws, 0.02 and 0.12 in 2, 0.08 and 0.04 in 1")
+        assert re.findall(r"The tuned (a\d is the \w+)", text) == ends
+
+
+@pytest.mark.parametrize("run", ["passing", "replaced"])
+def test_the_text_and_the_file_say_signs_and_units(
+    run: str, solver: ModuleType, request: pytest.FixtureRequest
+) -> None:
+    of_run = request.getfixturevalue(run)
+    text, checks = of_run.printed, of_run.numbers["checks"]["simulation"]
+    for where in (" ".join(solver.__doc__.split()), of_run.numbers["_about"], text):
+        for words in ("predicted minus", "simulated minus exact", "nats"):
+            assert words in where.lower(), words
+    simulated = _line(text, "Simulated minus exact win chance")
+    for rule_set, row in checks.items():
+        gap, error = row["gap_pct_points"], row["standard_error_pct_points"]
+        assert f"{rule_set} {gap:+.2f} (standard error {error:.2f})" in simulated
+    heading = _section(text, "Test on real games").splitlines()[0]
+    assert "predicted minus the actual win share" in heading and "points" in heading
+    # C and D: the rates behind them are assumed, and nothing gives them an interval.
+    table = _section(text, "Change from A to C and D").splitlines()
+    assert "assumed" in table[1] and "no intervals" in table[1] and "[" not in "".join(table)
 
 
 # --- the assumptions file -------------------------------------------------------------------
@@ -1755,7 +2054,7 @@ def test_assumptions_file_rejects_unknown_keys(solver: ModuleType, tmp_path: Pat
         (edited("value: end_of_game", "value: 3"), "last_shot_clock_second_rates"),
         (edited("assumption: true", "assumption: false"), "assumption"),
         (edited("  assumption: true\n", ""), "assumption"),
-        (edited("note: A tie after", "note: # A tie after"), "note"),
+        (edited("note: A tie at 0 s left", "note: # A tie at 0 s left"), "note"),
         (edited("  low: 0.5\n", "  low: 0.5\n  low: 0.7\n"), "twice"),
         (_assumptions(tmp_path, lambda text: "- 1\n"), "mapping"),
     ):
@@ -1849,9 +2148,11 @@ def test_the_multiples_of_the_file_set_the_deep_looks(
 # --- figures --------------------------------------------------------------------------------
 
 
-def test_figures_show_the_numbers(solver: ModuleType, done: Any) -> None:
+@pytest.mark.parametrize("run", ["done", "passing"])
+def test_figures_show_the_numbers(run: str, request: pytest.FixtureRequest) -> None:
     import matplotlib.image
 
+    done = request.getfixturevalue(run)
     (check,) = done.named("solver_check_figure")
     (gain,) = done.named("comeback_gain_figure")
     for name, call in (("solver-check", check), ("comeback-gain", gain)):

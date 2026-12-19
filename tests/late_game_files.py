@@ -412,7 +412,8 @@ class _Game:
         if not self.case("free throws without a foul", 0.01):
             self.foul(clock, 1 - self.offense, action, "S.FOUL" if action == 2 else "P.FOUL")
         if self.case("technical between foul and free throws", 0.05):
-            self.foul(clock, 1 - self.offense, 11, "T.FOUL")
+            bench = self.case("bench technical", 0.5)
+            self.foul(clock, 1 - self.offense, 33 if bench else 11, "T.FOUL")
             self.free_throw(clock, self.offense, 16, True)
         return self.trip(clock, (11, 12), after)
 
@@ -528,7 +529,10 @@ class _Game:
             elif self.chance(self.truth.h):
                 after, keeps = clock - 1, False
                 self.turnover(after)
-                if after > 0 and self.case("touching possessions", 0.08):
+                # A team that is well ahead when it gets the ball back may be fouled in that second,
+                # and the foul then fits two possessions. These chances make sure of some.
+                touch = 0.6 if clock <= 60 and self.margin(self.offense) >= 3 else 0.08
+                if after > 0 and self.case("touching possessions", touch):
                     self.change_possession(after)
                     self.touching_possession(after)
                     clock, shot_clock, planned, fresh = after, 24, None, True

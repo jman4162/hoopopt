@@ -21,7 +21,7 @@ last_shot_clock_second_rates:
 tie_at_zero_win_chance:
   assumption: true
   value: 0.5
-  note: A tie after 120 s is worth half a win. Overtime is not modeled.
+  note: A tie at 0 s left is worth half a win. Overtime is not modeled.
 
 what_if_exponents:
   assumption: true

@@ -1,7 +1,7 @@
 """Solve the last two minutes with and without deep lines, and check every number of the result.
 
-The rules are "Amendment 2" of preregistration.md, with its "Settled after the layout check". The
-script runs these steps in order, and a step that fails stops it:
+The rules are "Amendment 2" of preregistration.md, with its "Settled after the layout check" and
+"What made-up games showed". The script runs these steps in order, and a step that fails stops it:
 
 1. It refuses to run if this is a git checkout with an origin/main branch and one of the rule
    commits is missing from it. Without that branch, as in a downloaded archive, it prints a note
@@ -14,10 +14,12 @@ script runs these steps in order, and a step that fails stops it:
 5. The training seasons, 2020-21 to 2023-24, give the late-game rates, the log-odds moves of the
    three-point rates and the two tuned look rates.
 6. The exact win chances are compared with simulated games from the main state, under A and B, and
-   the line that nobody uses is tried again on the measured rates.
+   the line that nobody uses is tried again on the measured rates. The calibration's bootstrap
+   draws are then made again. The first and the last are refitted with the game weights that the
+   intervals use, and a coefficient that differs stops the run before 2024-25 is scored.
 7. The solver is scored once on the possessions of 2024-25. Failing that test is a result and does
    not stop the run. The printed text then gives changes between rule sets only.
-8. The results are computed, with intervals from the calibration's bootstrap draws.
+8. The results are computed, with intervals from the draws of step 6.
 
 Every value is then compared with part2_solver_numbers.json, and the first one that differs stops
 the script. Only then does it print the results and draw the two figures. With --update-numbers it
@@ -30,11 +32,28 @@ every defense do so.
 
 Units: win chances are probabilities in the code. In the numbers file a key that ends in _pct_points
 holds percentage points, and make rates, shares and looks per second are probabilities. h is in
-turnovers per second and k in seconds. Deficits are points behind. "bootstrap" holds everything that
-depends on the draws: each interval is a 95% percentile interval, and its "estimate" repeats the
-full-data value from the section of the same name. An interval need not hold its estimate, because
-many draws can tune to another pair of look rates. "table_rows_outside_interval" counts the rows of
-the table where the change from A to B lies outside, and the printed text repeats any such count.
+turnovers per second, k in seconds and log loss in nats. Deficits are points behind.
+
+Signs: a change is the win chance under the new rules minus the one under A. In the test on real
+games a gap is the predicted minus the actual win share. "average_gap" is the mean size of the
+cells' gaps, and "trailing_bias" keeps the sign. The gap of the simulation check is simulated minus
+exact.
+
+"sample" has the counts behind the rates. "dropped" counts what the training files lack or
+contradict, and "dropped_out_of" what each of these counts is out of. "trips_by_foul_code" counts
+the late free throws "1 of 2" within 8 points by the code of the foul behind them.
+"calibration_threes" counts the threes that the calibration was fit to, and how many of them came in
+the last 120 s of the fourth quarter.
+
+"short_deficits" of the real-game test has teams trailing by 3 to 6 with 1 to 24 s left, as the
+amendment asks, and also tied teams and those trailing by 1. Teams that hold the ball for the last
+shot would make the solver too high in these two.
+
+"bootstrap" holds everything that depends on the draws: each interval is a 95% percentile interval,
+and its "estimate" repeats the full-data value from the section of the same name. An interval need
+not hold its estimate, because many draws can tune to another pair of look rates.
+"table_rows_outside_interval" counts the rows of the table where the change from A to B lies
+outside, and the printed text repeats any such count.
 
 Figures: solver-check.webp shows predicted and actual win shares of 2024-25 by margin and time.
 comeback-gain.webp shows the change from A to B by deficit, with its interval as the band and the
@@ -45,8 +64,9 @@ Run from the repo root, after fetch_data.py has filled data/raw:
     uv run python experiments/multi_point/part2_solver.py [--raw-dir DIR] [--out-dir DIR]
         [--n-draws N] [--update-numbers]
 
-With --n-draws other than 200, the intervals are computed and printed but not compared.
---update-numbers needs 200 draws. Figures go to --out-dir, by default runs/part2 (gitignored).
+N is at least 1. With --n-draws other than 200, the intervals are computed and printed but not
+compared. --update-numbers needs 200 draws. Figures go to --out-dir, by default runs/part2
+(gitignored).
 """
 
 from __future__ import annotations
@@ -70,7 +90,9 @@ from part2_calibration import (
     FLOAT_TOL,
     HOLDOUT_SEASON,
     MEDIAN,
+    PERIOD_END_S,
     SEED,
+    SUPPORT_LIMIT_FT,
     TRAIN_SEASONS,
     WHAT_IF_LINES,
     Checker,
@@ -85,8 +107,10 @@ from part2_calibration import (
 
 from hoopopt.data.adapters import read_shots
 from hoopopt.data.late_game import close_possessions, games_without_winner, late_sample
+from hoopopt.data.normalize import add_strata, filter_valid, to_shot_arrays
 from hoopopt.data.possessions import first_quarter_layout, read_events, read_possessions
 from hoopopt.data.provenance import PINNED_FILES, verify_file
+from hoopopt.geometry import NBA_COURT
 from hoopopt.reporting.plots import CurveBand, comeback_gain_figure, solver_check_figure
 from hoopopt.shots.adjusted import AdjustedFit
 from hoopopt.shots.calibration import CalibrationDraws, bootstrap_calibration
@@ -135,6 +159,8 @@ RULE_COMMITS = {
     "7fe42ac6f1d085e6e7888788a11d8b73b47631ca": "Amendment 2",
     "19e3addac5a20b2e8b6710345e7a3638b53ca110": "settled after the layout check",
     "c994e11bfa61145a72d2196806bd7a605d824b75": "the plan's readings",
+    "3ebd4d96e005c772b83b163a5818e2df9ae89d9e": "what made-up games showed",
+    "bd12037784211241cf6c618c8014790f8e52ab17": "foul codes and the effect of k",
 }
 
 TEST_SEASON = HOLDOUT_SEASON
@@ -150,9 +176,13 @@ N_GAMES = 100_000
 MAX_SIMULATION_GAP = 0.005
 MIN_MARGIN_AGREEMENT = 0.99
 MAIN_S, MAIN_DEFICIT = 24, 4
+LATE_S = 120
+DEEP_FROM_FT = 32.0  # up to the support limit, 34 ft, in the count of the calibration's late threes
 TABLE_S = (24, 60, 120)
 DEFICITS = range(1, 13)
-SHORT_DEFICITS = range(3, 7)  # reported for the first time bin of the real-game test
+# Reported for the first time bin of the real-game test: 3 to 6 by the amendment, and the two starts
+# at which "What made-up games showed" expects a gap because real teams hold the ball.
+SHORT_DEFICITS = (0, 1, 3, 4, 5, 6)
 FOUR_FT = 33.0
 SCENARIOS = tuple(WHAT_IF_EXPONENTS)
 FOUL_RULES: tuple[FoulRule, ...] = ("trailing", "any")
@@ -305,20 +335,22 @@ def check_no_line(rates: LateRates, *, a2: float, a3: float, where: str) -> floa
     """Exit unless a third zone with no looks, makes or rebounds leaves every win chance the same.
 
     Runs under both foul rules. ``where`` names the rates in the message. Returns the largest
-    change, which is 0.
+    change, in percentage points.
     """
+    largest = 0.0
     zones = base_zones(rates, a2=a2, a3=a3)
     idle = Zone(4, look=0.0, rate=0.0, rate_must=0.0, rate_end=0.0, rebound=0.0, foul_share=0.0)
     for foul in FOUL_RULES:
         before = solve(rates, zones, foul=foul).win
         after = solve(rates, (*zones, idle), foul=foul).win
+        change = 100 * float(np.nanmax(np.abs(after - before)))
         if not np.array_equal(before, after, equal_nan=True):
-            change = np.nanmax(np.abs(after - before))
             raise SystemExit(
                 f"the check that no line changes nothing failed on {where}, with fouls by "
-                f"{foul!r}: a win chance moved by {100 * change:.3g} points"
+                f"{foul!r}: a win chance moved by {change:.3g} points"
             )
-    return 0.0
+        largest = max(largest, change)
+    return largest
 
 
 class _NoRepeats(yaml.SafeLoader):
@@ -461,7 +493,9 @@ class Inputs:
     deep_look: float
 
 
-def check_training_only(*, possessions: pl.DataFrame, events: pl.DataFrame, shots: Any) -> None:
+def check_training_only(
+    *, possessions: pl.DataFrame, events: pl.DataFrame, shots: pl.DataFrame
+) -> None:
     """Exit if a row of any table is not from a training season, by its game ID or its season."""
     first_years = [season[2:4] for season in TRAIN_SEASONS]
     season = pl.col("season")
@@ -474,13 +508,37 @@ def check_training_only(*, possessions: pl.DataFrame, events: pl.DataFrame, shot
             raise SystemExit(f"{wrong} rows of {name} are not from a training season")
 
 
-def training_sample(files: Files) -> LateSample:
-    """Every late-game trial of the training seasons. The 2024-25 files are not opened."""
+def training_sample(files: Files) -> tuple[LateSample, pl.DataFrame]:
+    """Every late-game trial of the training seasons, and their shot table.
+
+    The 2024-25 files are not opened.
+    """
     tables = [read_tables(files, season) for season in TRAIN_SEASONS]
     possessions, events = (pl.concat(parts) for parts in zip(*tables, strict=True))
     shots = read_shots([files[SHOTS, season] for season in TRAIN_SEASONS])
     check_training_only(possessions=possessions, events=events, shots=shots)
-    return late_sample(possessions, events, shots)
+    return late_sample(possessions, events, shots), shots
+
+
+def calibration_threes(point: PointEstimates, shots: pl.DataFrame) -> Numbers:
+    """How many of the calibration's fitted threes came in the last 120 s of the fourth quarter.
+
+    ``shots`` is the shot table of the training seasons. Attempts are counted, not makes. Exits
+    unless the table gives the shots that the calibration was fit to.
+    """
+    kept, _ = filter_valid(shots, NBA_COURT)
+    arrays = to_shot_arrays(add_strata(kept, period_end_s=PERIOD_END_S))
+    fitted = ~arrays.period_end & arrays.is_three & (arrays.distance_ft < SUPPORT_LIMIT_FT)
+    if not np.array_equal(arrays.game_id[fitted], point.fitted.shots.game_id):
+        raise SystemExit("the shot files do not give the threes that the calibration was fit to")
+    late = ((kept["period"] == 4) & (kept["period_seconds_left"] <= LATE_S)).to_numpy()
+    deep = arrays.distance_ft >= DEEP_FROM_FT
+    return {
+        "fitted": int(np.sum(fitted)),
+        "fitted_late": int(np.sum(fitted & late)),
+        "fitted_32_to_34_ft": int(np.sum(fitted & deep)),
+        "fitted_32_to_34_ft_late": int(np.sum(fitted & deep & late)),
+    }
 
 
 def late_moves(
@@ -521,7 +579,10 @@ def measure(
 
 
 def sample_numbers(sample: LateSample) -> Numbers:
-    """How many trials each rate rests on, what was dropped, and possessions by season."""
+    """How many trials each rate rests on, what was dropped, and possessions by season.
+
+    ``run_all`` adds what ``calibration_threes`` gives.
+    """
     counts: Numbers = {
         name: {"trials": len(t.value), "successes": int(t.value.sum())}
         for name, t in sample.trials.items()
@@ -538,6 +599,8 @@ def sample_numbers(sample: LateSample) -> Numbers:
         "games": len(sample.game_ids),
         "counts": counts,
         "dropped": sample.dropped,
+        "dropped_out_of": sample.dropped_out_of,
+        "trips_by_foul_code": sample.trips_by_foul_code,
         "close_possessions": dict(zip(seasons.tolist(), n.tolist(), strict=True)),
     }
 
@@ -611,6 +674,94 @@ def check_simulation(x: Inputs) -> Numbers:
             "gap_pct_points": 100 * gap,
         }
     return rows
+
+
+# --- step 6: the interval draws -------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class WeightedDraws:
+    """Draws of the calibration's bootstrap and the games behind them.
+
+    ``weights`` is how often each draw picked each game of the late sample: (draws, games).
+    ``refitted`` lists the draws whose fit was made again from these weights.
+    """
+
+    draws: CalibrationDraws
+    weights: NDArray[np.int64]
+    refitted: list[int]
+
+
+def draw_weights(n_games: int, n_draws: int) -> NDArray[np.int64]:
+    """How often each draw of ``bootstrap_calibration`` picks each game: (n_draws, n_games).
+
+    The games are in the order of the calibration's sorted game codes.
+    """
+    rng = np.random.default_rng(SEED)
+    share = np.full(n_games, 1.0 / n_games)
+    return np.stack([rng.multinomial(n_games, share) for _ in range(n_draws)]).astype(np.int64)
+
+
+def check_draws(
+    point: PointEstimates, draws: CalibrationDraws, weights: NDArray[np.int64]
+) -> list[int]:
+    """Refit the first and the last draw with ``weights``, and exit if a coefficient differs.
+
+    Returns the draws refitted. The last one catches a generator that drifts after the first.
+    """
+    shots, design = point.fitted.shots, point.fitted.design
+    _, place = np.unique(shots.game, return_inverse=True)
+    checked = [0, len(weights) - 1]
+    for draw in checked:
+        weight = weights[draw][place].astype(np.float64)
+        fit = design.fit(shots.made, sd=point.cv.best, weight=weight, start=point.fit)
+        for got, want in (
+            (fit.beta, draws.beta[draw]),
+            (fit.player_intercept, draws.player_intercept[draw]),
+        ):
+            gap = float(np.max(np.abs(got - want)))
+            if not gap <= FLOAT_TOL:
+                raise SystemExit(
+                    f"the game weights of bootstrap draw {draw} are not the calibration's: a "
+                    f"refitted coefficient is off by {gap:.3g}"
+                )
+    return checked
+
+
+def game_places(point: PointEstimates, sample: LateSample) -> NDArray[np.int64]:
+    """Place of each of the sample's games among the calibration's, matched on game ID.
+
+    Exits if either side has a game that the other lacks.
+    """
+    shots = point.fitted.shots
+    _, first = np.unique(shots.game, return_index=True)
+    place = {game: i for i, game in enumerate(shots.game_id[first].tolist())}
+    games = sample.game_ids.tolist()
+    unmatched = sorted(place.keys() ^ set(games))
+    if unmatched:
+        raise SystemExit(
+            f"the calibration and the event files differ in {len(unmatched)} game(s), the first "
+            f"being {unmatched[0]}"
+        )
+    return np.array([place[game] for game in games], dtype=np.int64)
+
+
+def calibration_draws(point: PointEstimates, sample: LateSample, n_draws: int) -> WeightedDraws:
+    """The calibration's first ``n_draws`` bootstrap draws. Exits if a game weight is wrong."""
+    curves, fitted = point.curves, point.fitted
+    draws = bootstrap_calibration(
+        fitted.design,
+        fitted.shots.made,
+        fitted.shots.game,
+        sd=point.cv.best,
+        radii_ft=fitted.radii_ft,
+        quantiles=curves.quantiles,
+        n_boot=n_draws,
+        seed=SEED,
+    )
+    weights = draw_weights(len(np.unique(fitted.shots.game)), n_draws)
+    refitted = check_draws(point, draws, weights)
+    return WeightedDraws(draws, weights[:, game_places(point, sample)], refitted)
 
 
 # --- step 7: the test on 2024-25 ------------------------------------------------------------
@@ -823,88 +974,22 @@ def rows_outside_interval(table: Numbers) -> Numbers:
     return {"rows": len(rows), **{foul: outside(foul) for foul in FOUL_RULES}}
 
 
-def draw_weights(n_games: int, n_draws: int) -> NDArray[np.int64]:
-    """How often each draw of ``bootstrap_calibration`` picks each game: (n_draws, n_games).
-
-    The games are in the order of the calibration's sorted game codes.
-    """
-    rng = np.random.default_rng(SEED)
-    share = np.full(n_games, 1.0 / n_games)
-    return np.stack([rng.multinomial(n_games, share) for _ in range(n_draws)]).astype(np.int64)
-
-
-def check_draws(
-    point: PointEstimates, draws: CalibrationDraws, weights: NDArray[np.int64]
-) -> list[int]:
-    """Refit the first and the last draw with ``weights``, and exit if a coefficient differs.
-
-    Returns the draws refitted. The last one catches a generator that drifts after the first.
-    """
-    shots, design = point.fitted.shots, point.fitted.design
-    _, place = np.unique(shots.game, return_inverse=True)
-    checked = [0, len(weights) - 1]
-    for draw in checked:
-        weight = weights[draw][place].astype(np.float64)
-        fit = design.fit(shots.made, sd=point.cv.best, weight=weight, start=point.fit)
-        for got, want in (
-            (fit.beta, draws.beta[draw]),
-            (fit.player_intercept, draws.player_intercept[draw]),
-        ):
-            gap = float(np.max(np.abs(got - want)))
-            if not gap <= FLOAT_TOL:
-                raise SystemExit(
-                    f"the game weights of bootstrap draw {draw} are not the calibration's: a "
-                    f"refitted coefficient is off by {gap:.3g}"
-                )
-    return checked
-
-
-def game_places(point: PointEstimates, sample: LateSample) -> NDArray[np.int64]:
-    """Place of each of the sample's games among the calibration's, matched on game ID.
-
-    Exits if either side has a game that the other lacks.
-    """
-    shots = point.fitted.shots
-    _, first = np.unique(shots.game, return_index=True)
-    place = {game: i for i, game in enumerate(shots.game_id[first].tolist())}
-    games = sample.game_ids.tolist()
-    unmatched = sorted(place.keys() ^ set(games))
-    if unmatched:
-        raise SystemExit(
-            f"the calibration and the event files differ in {len(unmatched)} game(s), the first "
-            f"being {unmatched[0]}"
-        )
-    return np.array([place[game] for game in games], dtype=np.int64)
-
-
 def bootstrap(
     point: PointEstimates,
     sample: LateSample,
     x: Inputs,
     deep_look_multiple: float,
-    n_draws: int,
+    weighted: WeightedDraws,
 ) -> Numbers:
-    """Intervals over the first ``n_draws`` draws of the calibration's bootstrap.
+    """Intervals over the draws of the calibration's bootstrap.
 
     A draw's games set its rates, moves and tuning, and its model sets its deep rates.
     """
     curves, fitted = point.curves, point.fitted
-    draws = bootstrap_calibration(
-        fitted.design,
-        fitted.shots.made,
-        fitted.shots.game,
-        sd=point.cv.best,
-        radii_ft=fitted.radii_ft,
-        quantiles=curves.quantiles,
-        n_boot=n_draws,
-        seed=SEED,
-    )
-    weights = draw_weights(len(np.unique(fitted.shots.game)), n_draws)
-    refitted = check_draws(point, draws, weights)
-    weights = weights[:, game_places(point, sample)]
+    draws, weights = weighted.draws, weighted.weights
     q, four = curves.quantiles.index(MEDIAN), radius_index(fitted.radii_ft, FOUR_FT)
     values, pairs = [], []
-    for draw in range(n_draws):
+    for draw in range(len(weights)):
         fit = replace(
             point.fit, beta=draws.beta[draw], player_intercept=draws.player_intercept[draw]
         )
@@ -914,8 +999,8 @@ def bootstrap(
         pairs.append((own.a2, own.a3))
     intervals = nested_intervals(with_intervals(x), values)
     return {
-        "n_draws": n_draws,
-        "refitted_draws": refitted,
+        "n_draws": len(weights),
+        "refitted_draws": weighted.refitted,
         "chosen_pairs": [
             {"a2": a2, "a3": a3, "draws": n} for (a2, a3), n in sorted(Counter(pairs).items())
         ],
@@ -971,8 +1056,9 @@ def run_all(
     with stage("late-game rates, moves and tuning"):
         curves, fitted = point.curves, point.fitted
         q, four = curves.quantiles.index(MEDIAN), radius_index(fitted.radii_ft, FOUR_FT)
-        sample = training_sample(files)
+        sample, shots = training_sample(files)
         game_places(point, sample)
+        late_threes = calibration_threes(point, shots)
         deep = deep_rates(curves.rate[q, four], curves.rate_at_base[q])
         x, tuned = measure(sample, point.fit, fitted.player_ids, deep, multiple)
     with stage("checks on the measured rates"):
@@ -980,13 +1066,15 @@ def run_all(
         no_line["measured_rates"] = check_no_line(
             x.rates, a2=x.a2, a3=x.a3, where="the measured rates"
         )
+    with stage("bootstrap draws and their game weights"):
+        draws = calibration_draws(point, sample, n_draws)
     with stage("test on real games"):
         tested, cells = real_game_test(files, x, sample.possessions)
     with stage("results"):
         main, table = main_result(x, assumptions), result_table(x)
         endings = possession_endings(x)
     with stage("intervals"):
-        intervals = bootstrap(point, sample, x, multiple, n_draws)
+        intervals = bootstrap(point, sample, x, multiple, draws)
     numbers = {
         "settings": {
             "train_seasons": TRAIN_SEASONS,
@@ -1003,7 +1091,7 @@ def run_all(
             "simulated_games": N_GAMES,
             "assumptions": assumptions,
         },
-        "sample": sample_numbers(sample),
+        "sample": {**sample_numbers(sample), "calibration_threes": late_threes},
         "rates": asdict(x.rates),
         "moves": move_numbers(x),
         "tuning": {
@@ -1052,7 +1140,10 @@ def write_numbers(numbers: Numbers) -> None:
         "Every number of part 2's late-game solver. part2_solver.py recomputes each one from "
         "nba_data (shufinskiy) and exits if any differs. Keys that end in _pct_points are in "
         "percentage points, and a change is in percentage points of win chance. Make rates, shares "
-        "and looks per second are probabilities, h is turnovers per second and k is in seconds. "
+        "and looks per second are probabilities, h is turnovers per second, k is in seconds and "
+        "log loss is in nats. In real_game_test the gaps and the trailing bias are predicted minus "
+        "actual, and average_gap is the mean size of the cells' gaps. In checks/simulation a gap "
+        "is simulated minus exact. "
         "The bootstrap section needs the full number of draws; the rest does not."
     )
     NUMBERS.write_text(json.dumps({"_about": about, **numbers}, indent=2) + "\n")
@@ -1069,19 +1160,87 @@ def _change(row: Numbers, ends: Numbers | None = None) -> str:
     return text + " [{low:+.2f}, {high:+.2f}]".format(**ends["change_pct_points"])
 
 
+def _describe_tuning(numbers: Numbers) -> list[str]:
+    """The tuned pair of look rates, how sure it is, and whether it sits at an edge of the grid."""
+    tuning, boot = numbers["tuning"], numbers["bootstrap"]
+    losses = [row["log_loss"] for row in tuning["log_loss"]]
+    first, *others = sorted(boot["chosen_pairs"], key=lambda row: -row["draws"])
+    out = [
+        f"Looks per second: {tuning['a2']:g} at a two, {tuning['a3']:g} at a three, the pair with "
+        f"the lowest log loss, {min(losses):.5f} nats",
+        f"  The highest log loss of the {len(losses)} pairs is {max(losses):.5f} nats.",
+        "  Pairs that the draws chose, a2 and a3: "
+        + ", ".join(
+            [
+                f"{first['a2']:g} and {first['a3']:g} in {first['draws']} draws",
+                *(f"{row['a2']:g} and {row['a3']:g} in {row['draws']}" for row in others),
+            ]
+        ),
+    ]
+    grid = numbers["settings"]["look_grid"]
+    for name in ("a2", "a3"):
+        for end, value in (("smallest", grid[0]), ("largest", grid[-1])):
+            if tuning[name] == value:
+                out.append(
+                    f"  The tuned {name} is the {end} value tried, so a better one may lie past it."
+                )
+    return out
+
+
+# What each count of sample/dropped is, in words, in the order of the file.
+DROPPED = {
+    "events_without_shot": "field goals within 8 points without a row in the shot file",
+    "shots_without_event": "shots without a field goal in the event file",
+    "misses_without_rebound": "misses within 8 points without a rebound by a known team",
+    "rebounds_at_zero": "misses within 8 points rebounded at a recorded 0 s",
+    "free_throws_without_foul": 'free throws "1 of 2" within 8 points without a foul behind them',
+    "attempts_without_team": "shots and free throws without a known team",
+    "makes_with_wrong_score": "makes after which the recorded score is wrong",
+    "possessions_with_two_records": "possessions with two records",
+    "games_without_possessions": "games without possessions",
+    "games_without_winner": "games without a recorded winner",
+}
+
+
+def _describe_sample(sample: Numbers) -> list[str]:
+    """What the training files lack, the trips by foul code and the calibration's late threes."""
+    trips, late = sample["trips_by_foul_code"], sample["calibration_threes"]
+    codes = (f"{'no foul' if c == 'none' else f'code {c}'}: {n}" for c, n in trips.items())
+
+    def share(where: str) -> str:
+        part, whole = late[f"fitted{where}_late"], late[f"fitted{where}"]
+        return f"{part} of {whole} ({100 * part / whole:.1f}%)"
+
+    return [
+        "\nWhat the training files lack or contradict (plays and possessions: 120 s or less left "
+        "in the fourth quarter)",
+        *(
+            f"  {DROPPED[name]}: {count} of {sample['dropped_out_of'][name]}"
+            for name, count in sample["dropped"].items()
+        ),
+        '  Free throws "1 of 2" within 8 points by the code of the foul behind them: '
+        f"{sum(trips.values())} in all",
+        f"    {', '.join(codes)}",
+        "    Code 2 is a shooting foul. Codes 1 and 28 are personal fouls, the only ones behind k.",
+        "  Threes of the calibration's fit that came in the last 120 s of the fourth quarter: "
+        f"{share('')}, and from 32 to 34 ft {share('_32_to_34_ft')}",
+    ]
+
+
 def _describe_test(test: Numbers) -> list[str]:
     """The real-game test. After a failure it gives gaps only, and no win chance."""
 
     def row(label: str, r: Numbers) -> str:
         return (
-            f"  {label}: average gap {r['average_gap_pct_points']:.2f}, trailing by 1 to 6 "
+            f"  {label}: average size {r['average_gap_pct_points']:.2f}, trailing by 1 to 6 "
             f"{r['trailing_bias_pct_points']:+.2f} ({r['possessions']} possessions)"
         )
 
     out = [
         f"\nTest on real games, {test['season']}: the solver "
-        f"{'passed' if test['passed'] else 'failed'}. Both gaps may be at most "
-        f"{test['max_gap_pct_points']:g} points in size.",
+        f"{'passed' if test['passed'] else 'failed'}. A gap is the predicted minus the actual win "
+        "share. The average size of the gaps and the mean gap when trailing by 1 to 6 may each be "
+        f"at most {test['max_gap_pct_points']:g} points in size.",
         row("solver", test),
         row("solver in which any defense may foul", test["any_defense"]),
         row("training win share as the prediction", test["training_win_share"]),
@@ -1090,7 +1249,8 @@ def _describe_test(test: Numbers) -> list[str]:
         "  With 1 to 24 s left:",
     ]
     for deficit, r in test["short_deficits"].items():
-        line = f"    trailing by {deficit}, {r['possessions']} possessions: "
+        start = "tied" if deficit == "0" else f"trailing by {deficit}"
+        line = f"    {start}, {r['possessions']} possessions: "
         if r["possessions"] == 0:
             line += "none to compare"
         elif test["passed"]:
@@ -1115,8 +1275,8 @@ def describe(numbers: Numbers) -> str:
     ends = boot["main_result"]
     out = [
         "",
-        f"Win chances and their changes are in percentage points. Brackets are 95% intervals over "
-        f"{boot['n_draws']} draws.",
+        f"Win chances, their changes and the gaps are in percentage points. Brackets are 95% "
+        f"intervals over {boot['n_draws']} draws.",
         "\nRates, 120 s or less left and within 8 points",
     ]
     for name, value in numbers["rates"].items():
@@ -1129,8 +1289,17 @@ def describe(numbers: Numbers) -> str:
     for name, value in numbers["moves"]["log_odds"].items():
         low, high = (boot["moves"][name][end] for end in ("low", "high"))
         out.append(f"  move of {name}: {value:+.3f} [{low:+.3f}, {high:+.3f}]")
-    tuning = numbers["tuning"]
-    out.append(f"Looks per second: {tuning['a2']:g} at a two, {tuning['a3']:g} at a three")
+    out += _describe_tuning(numbers)
+    out += _describe_sample(numbers["sample"])
+    simulated = (
+        f"{name} {row['gap_pct_points']:+.2f} (standard error "
+        f"{row['standard_error_pct_points']:.2f})"
+        for name, row in numbers["checks"]["simulation"].items()
+    )
+    out.append(
+        f"\nSimulated minus exact win chance, over {state['simulated_games']} games from the main "
+        f"state: {', '.join(simulated)}"
+    )
     out += _describe_test(numbers["real_game_test"])
 
     at = state["main_state"]
@@ -1153,7 +1322,7 @@ def describe(numbers: Numbers) -> str:
         out.append(f"  {label}: {_change(main[foul], ends[foul])}{levels(main[foul])}")
     out += [
         f"  new look worth three: {_change(main['worth_three'], ends['worth_three'])}",
-        f"  no late-game move: {_change(main['no_move'])}",
+        f"  no late-game move, an optimistic case: {_change(main['no_move'])}",
     ]
     for row in main["deep_looks"].values():
         out.append(f"  deep looks at {row['multiple_of_a3']:g} times a3: {_change(row)}")
@@ -1179,7 +1348,10 @@ def describe(numbers: Numbers) -> str:
                 for foul in FOUL_RULES
             )
             out.append(f"  {seconds:>3} {deficit:>2}  {' '.join(both)}".rstrip())
-    out.append("\nChange from A to C and D, trailing defense fouls: " + ", ".join(SCENARIOS))
+    out += [
+        "\nChange from A to C and D, trailing defense fouls: " + ", ".join(SCENARIOS),
+        "  The make rates of the five and the six are assumed, so these changes have no intervals.",
+    ]
     for seconds, rows in numbers["table"].items():
         for deficit, row in rows.items():
             r = row["trailing"]
@@ -1263,6 +1435,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     ap.add_argument("--n-draws", type=int, default=N_DRAWS, help="bootstrap draws")
     ap.add_argument("--update-numbers", action="store_true", help=f"write {NUMBERS.name}")
     args = ap.parse_args(argv)
+    if args.n_draws < 1:
+        raise SystemExit("--n-draws must be at least 1")
     if args.update_numbers and args.n_draws != N_DRAWS:
         raise SystemExit(f"--update-numbers needs {N_DRAWS} draws")
     if not args.update_numbers and not NUMBERS.is_file():
