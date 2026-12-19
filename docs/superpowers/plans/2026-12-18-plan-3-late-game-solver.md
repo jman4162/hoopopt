@@ -355,7 +355,7 @@ def comeback_gain_figure(deficit: ArrayLike, gains: Mapping[int, CurveBand], *, 
 ```
 
 - [ ] **Step 1:** Read the `dataviz` guidance in the module's existing figures and reuse `_style`, `_new_figure`, the palette and the label placement.
-- [ ] **Step 2:** Write failing tests in the style of the file: axis labels carry units ("offense's lead at the start of the possession (points)", "win chance (%)", "change in win chance (percentage points)"); panel titles read "1 to 24 s left", "25 to 60 s left", "61 to 120 s left"; an empty cell draws no dot; a curve outside its band raises; no label overlaps another at 1x and 2x size; every series has a legend entry or a direct label.
+- [ ] **Step 2:** Write failing tests in the style of the file: axis labels carry units ("offense's lead at the start of the possession (points)", "win chance (%)", "change in win chance (percentage points)"); panel titles read "1 to 24 s left", "25 to 60 s left", "61 to 120 s left"; an empty cell draws no dot; a band may miss its curve, since a percentile interval need not hold the estimate, and low above high raises; no label overlaps another at 1x and 2x size; every series has a legend entry or a direct label.
 - [ ] **Step 3:** Implement, render both with made-up numbers, and look at the images before committing.
 - [ ] **Step 4:** All checks on both Pythons. Commit: `Draw the real-game check and the comeback gains`.
 
