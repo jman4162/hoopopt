@@ -1056,7 +1056,7 @@ def comeback_gain_figure(
     ``deficit`` holds whole points behind, increasing, from 1. The keys of ``gains`` are seconds
     left, and each curve is named by its key ("24 s left"); :attr:`CurveBand.label` is not shown.
     Curves and bands are in percentage points of win chance, one entry per deficit, and are drawn
-    in the order of the keys with a marker at every deficit.
+    in the order of the keys with a marker at every deficit. There is room for four curves at most.
 
     ``also`` holds the same change, in percentage points, when any defense may foul, under the
     same keys: one dashed curve each with hollow markers, in the color of its solid one, and one
@@ -1092,7 +1092,7 @@ def comeback_gain_figure(
     ax.set_xlim(*ends)
     ax.xaxis.set_major_locator(MaxNLocator(nbins=12, integer=True))
     ax.set_xlabel("offense's deficit (points)")
-    ax.set_ylabel("change in win chance (points)")
+    ax.set_ylabel("change in win chance (percentage points)")
 
     ax.plot(ends, np.zeros(2), color=PALETTE["muted"], linewidth=1.0)
     strips = [_Strip(ends, np.zeros(2), np.zeros(2), radius=0.5)]

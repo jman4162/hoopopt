@@ -1216,7 +1216,7 @@ def test_gains_are_drawn_in_percentage_points_with_a_dot_at_each_deficit() -> No
     # A color and a marker shape of its own for each curve.
     assert len({ln.get_color() for ln in lines}) == 3
     assert len({ln.get_marker() for ln in lines}) == 3
-    assert ax.get_ylabel() == "change in win chance (points)"
+    assert ax.get_ylabel() == "change in win chance (percentage points)"
     assert "deficit" in ax.get_xlabel() and "(points)" in ax.get_xlabel()
     fig.draw_without_rendering()
     x0, x1 = ax.get_xlim()
