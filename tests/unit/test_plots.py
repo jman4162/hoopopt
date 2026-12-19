@@ -3,21 +3,24 @@ import matplotlib
 matplotlib.use("Agg")
 
 import io
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import replace
 from typing import Any
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 from matplotlib.axes import Axes
-from matplotlib.collections import PolyCollection
+from matplotlib.collections import LineCollection, PolyCollection
 from matplotlib.colors import to_rgba
+from matplotlib.container import ErrorbarContainer
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.patches import StepPatch
 from matplotlib.text import Text
 from matplotlib.transforms import Bbox
 from numpy.typing import NDArray
+from scipy.stats import binomtest
 
 from hoopopt import RadialZone, nba_2025_26
 from hoopopt.data.synthetic import synthetic_shots
@@ -25,13 +28,17 @@ from hoopopt.reporting.plots import (
     PALETTE,
     CurveBand,
     accuracy_margin_figure,
+    comeback_gain_figure,
     court_figure,
     data_cliff_figure,
     line_value_figure,
     shooter_concentration_figure,
+    solver_check_figure,
 )
 from hoopopt.shots.binned import BinTable, fit_bins
 from hoopopt.shots.selection import latest_season_labels, shooter_concentration, top_share
+from hoopopt.simulation.compare import CellTest, cell_test
+from hoopopt.simulation.rates import ClosePossessions
 
 S = synthetic_shots(seed=8, skill_sd=0.4, deep_selection=3.0)
 
@@ -834,3 +841,597 @@ def test_placed_line_outside_the_radii_raises(placed_ft: float) -> None:
     good = _band("median shooter", FAR, 0.012)
     with pytest.raises(ValueError, match="placed_ft"):
         line_value_figure(RADII, [good], e_ref=E_REF, placed_ft=placed_ft, at_least=True)
+
+
+# The solver against real games. Every number here is made up.
+
+MARGINS = np.arange(-8, 9)
+PANELS = ["1 to 24 s left", "25 to 60 s left", "61 to 120 s left"]
+
+
+def _cells(
+    n: Mapping[tuple[int, int], int] | None = None,
+    won: Mapping[tuple[int, int], int] | None = None,
+) -> CellTest:
+    """51 cells with a different count, prediction and win share in each.
+
+    ``n`` and ``won`` replace the possessions and the wins of single cells, keyed by position of
+    the time bin (0 to 2) and margin.
+    """
+    margin = np.tile(MARGINS, 3)
+    time_bin = np.repeat(np.arange(3), 17)
+    count = 40 + 3 * np.arange(51)
+    predicted = 1 / (1 + np.exp(-(margin + 0.6) / np.array([1.3, 2.2, 3.6])[time_bin]))
+    wins = np.round(count * np.clip(predicted + 0.05 * np.cos(np.arange(51)), 0, 1))
+    for (b, m), value in (n or {}).items():
+        count[17 * b + m + 8] = value
+        wins[17 * b + m + 8] = value // 2
+    for (b, m), value in (won or {}).items():
+        wins[17 * b + m + 8] = value
+    some = count > 0
+    return CellTest(
+        margin=margin,
+        time_bin=time_bin,
+        n=count,
+        predicted=np.where(some, predicted, np.nan),
+        actual=np.where(some, wins / np.maximum(count, 1), np.nan),
+        average_gap=0.031,
+        trailing_bias=0.012,
+        passed=True,
+    )
+
+
+SOLVER_CASES: dict[str, CellTest] = {
+    "ordinary": _cells(),
+    "empty-cells": _cells(n={(0, -8): 0, (0, -7): 0, (0, 3): 0, (1, 0): 0, (2, 7): 0, (2, 8): 0}),
+    "all-won-or-lost": _cells(
+        n={(0, -8): 4, (0, 8): 4, (1, -8): 1, (1, 8): 1, (2, -8): 60, (2, 8): 60},
+        won={(0, -8): 4, (0, 8): 0, (1, -8): 1, (1, 8): 0, (2, -8): 60, (2, 8): 60},
+    ),
+    "one-possession-each": _cells(n={(b, m): 1 for b in range(3) for m in range(-8, 9)}),
+    "alone-between-empty-cells": _cells(n={(1, -5): 0, (1, -3): 0, (2, -7): 0, (0, 7): 0}),
+    "empty-panel": _cells(n={(2, m): 0 for m in range(-8, 9)}),
+}
+
+
+def _panel(fig: Figure, title: str) -> Axes:
+    (ax,) = [ax for ax in fig.axes if ax.get_title() == title]
+    return ax
+
+
+def _xy(line: Line2D) -> NDArray[np.float64]:
+    """The points of ``line`` that show, one (x, y) row each."""
+    xy = np.column_stack([np.asarray(line.get_xdata(), float), np.asarray(line.get_ydata(), float)])
+    return np.asarray(xy[np.isfinite(xy).all(axis=1)])
+
+
+def _games(ax: Axes) -> tuple[Line2D, LineCollection]:
+    """The dots for real games and their interval bars."""
+    (container,) = [c for c in ax.containers if isinstance(c, ErrorbarContainer)]
+    dots, caps, (bars,) = container.lines
+    assert not caps and isinstance(dots, Line2D)
+    return dots, bars
+
+
+def _solver_lines(ax: Axes) -> list[Line2D]:
+    return [ln for ln in ax.get_lines() if ln.get_color() == PALETTE["blue"]]
+
+
+def _figure_texts(fig: Figure) -> list[Text]:
+    """Every text a reader sees in a figure of several panels."""
+    texts = [t for legend in fig.legends for t in legend.get_texts()] + list(fig.texts)
+    for ax in fig.axes:
+        texts += [*_plot_texts(ax), ax.title, ax.xaxis.label, ax.yaxis.label]
+        for axis, (lo, hi) in ((ax.xaxis, ax.get_xlim()), (ax.yaxis, ax.get_ylim())):
+            texts += [t.label1 for t in axis.get_major_ticks() if lo <= t.get_loc() <= hi]
+    return [t for t in texts if t.get_text() and t.get_visible()]
+
+
+@pytest.mark.parametrize("case", list(SOLVER_CASES))
+def test_solver_check_draws_each_cell_in_its_panel(case: str) -> None:
+    test = SOLVER_CASES[case]
+    fig = solver_check_figure(test)
+    assert len(fig.axes) == 3
+    assert [ax.get_title() for ax in fig.axes] == PANELS
+    for b, title in enumerate(PANELS):
+        ax = _panel(fig, title)
+        cell = (test.time_bin == b) & (test.n > 0)
+        dots, _ = _games(ax)
+        np.testing.assert_allclose(
+            _xy(dots).reshape(-1, 2),
+            np.column_stack([test.margin[cell], 100 * test.actual[cell]]),
+        )
+        assert dots.get_linestyle() == "None" and dots.get_marker() == "o"
+        # Every prediction shows, on the line or as the mark of a cell between two empty ones.
+        shown = {tuple(np.round(p, 9)) for ln in _solver_lines(ax) for p in _xy(ln)}
+        want = np.column_stack([test.margin[cell], 100 * test.predicted[cell]])
+        assert shown == {tuple(np.round(p, 9)) for p in want}
+
+
+def test_solver_check_takes_the_result_of_cell_test() -> None:
+    # Trailing by 3 with 10 s left: predicted 0.1, won 1 of 4. Ahead by 2 with 90 s left:
+    # predicted 0.7, won 4 of 5.
+    start, margin = np.array([10] * 4 + [90] * 5), np.array([-3] * 4 + [2] * 5)
+    won = np.array([True, False, False, False, True, True, True, True, False])
+    games = ClosePossessions(
+        game=np.arange(9), season=np.full(9, "made-up"), start_s=start, margin=margin, won=won
+    )
+    fig = solver_check_figure(cell_test(np.array([0.1] * 4 + [0.7] * 5), games))
+    for title, dot, solver in (
+        ("1 to 24 s left", [-3, 25], [-3, 10]),
+        ("61 to 120 s left", [2, 80], [2, 70]),
+    ):
+        ax = _panel(fig, title)
+        np.testing.assert_allclose(_xy(_games(ax)[0]), [dot])
+        shown = np.vstack([_xy(ln) for ln in _solver_lines(ax)])
+        np.testing.assert_allclose(np.unique(shown, axis=0), [solver])
+    assert len(_xy(_games(_panel(fig, "25 to 60 s left"))[0])) == 0
+
+
+def test_solver_check_shares_a_0_to_100_percent_axis() -> None:
+    fig = solver_check_figure(SOLVER_CASES["ordinary"])
+    fig.draw_without_rendering()
+    first = fig.axes[0]
+    assert first.get_ylabel() == "win chance (%)"
+    xlabels = [ax.get_xlabel() for ax in fig.axes if ax.get_xlabel()]
+    assert xlabels == ["offense's lead at the start of the possession (points)"]
+    for ax in fig.axes:
+        assert ax.get_shared_y_axes().joined(ax, first)
+        assert ax.get_ylim() == (0.0, 100.0)
+        x0, x1 = ax.get_xlim()
+        assert -9 < x0 < -8 and 8 < x1 < 9
+        assert {-8, 0, 8} <= set(ax.get_xticks())
+    ticks = [t.get_text() for t in first.get_yticklabels()]
+    assert ticks[0] == "0%" and ticks[-1] == "100%"
+
+
+def test_solver_check_leaves_empty_cells_out() -> None:
+    fig = solver_check_figure(SOLVER_CASES["empty-cells"])
+    for title, empty in zip(PANELS, ([-8, -7, 3], [0], [7, 8]), strict=True):
+        ax = _panel(fig, title)
+        dots, bars = _games(ax)
+        kept = sorted(set(range(-8, 9)) - set(empty))
+        assert list(_xy(dots)[:, 0]) == kept
+        assert [seg[0][0] for seg in bars.get_segments()] == kept
+        # No stroke of the solver's line passes over an empty cell.
+        for ln in _solver_lines(ax):
+            x, y = np.asarray(ln.get_xdata(), float), np.asarray(ln.get_ydata(), float)
+            both = np.isfinite(y[:-1]) & np.isfinite(y[1:])
+            assert np.all(np.diff(x)[both] == 1)
+
+
+def test_empty_cells_stay_empty_whatever_their_values() -> None:
+    test = SOLVER_CASES["empty-cells"]
+    filled = replace(
+        test,
+        predicted=np.nan_to_num(test.predicted, nan=0.5),
+        actual=np.nan_to_num(test.actual, nan=0.5),
+    )
+    for title in PANELS:
+        a, b = (_panel(solver_check_figure(t), title) for t in (test, filled))
+        np.testing.assert_array_equal(_xy(_games(a)[0]), _xy(_games(b)[0]))
+        for one, other in zip(_solver_lines(a), _solver_lines(b), strict=True):
+            np.testing.assert_array_equal(_xy(one), _xy(other))
+
+
+def test_a_cell_between_two_empty_ones_still_shows_the_solver() -> None:
+    fig = solver_check_figure(SOLVER_CASES["alone-between-empty-cells"])
+    for title, alone in zip(PANELS, ([8], [-4], [-8]), strict=True):
+        marks = [ln for ln in _solver_lines(_panel(fig, title)) if ln.get_marker() != "None"]
+        assert [x for ln in marks for x in _xy(ln)[:, 0]] == alone
+
+
+@pytest.mark.parametrize("case", ["ordinary", "all-won-or-lost", "one-possession-each"])
+def test_bars_are_95_percent_wilson_intervals(case: str) -> None:
+    test = SOLVER_CASES[case]
+    fig = solver_check_figure(test)
+    for b, title in enumerate(PANELS):
+        _, bars = _games(_panel(fig, title))
+        cells = np.flatnonzero(test.time_bin == b)
+        for i, segment in zip(cells, bars.get_segments(), strict=True):
+            won = round(test.actual[i] * test.n[i])
+            want = binomtest(won, int(test.n[i])).proportion_ci(0.95, method="wilson")
+            np.testing.assert_allclose(segment[:, 0], test.margin[i])
+            np.testing.assert_allclose(segment[:, 1], [100 * want.low, 100 * want.high], atol=1e-9)
+            assert segment[:, 1].min() >= 0 and segment[:, 1].max() <= 100
+
+
+def test_marks_at_0_and_100_percent_show_in_full() -> None:
+    fig = solver_check_figure(SOLVER_CASES["all-won-or-lost"])
+    for title in PANELS:
+        dots, _ = _games(_panel(fig, title))
+        assert {0.0, 100.0} & set(_xy(dots)[:, 1])
+        assert not dots.get_clip_on()
+        assert not any(ln.get_clip_on() for ln in _solver_lines(_panel(fig, title)))
+
+
+def test_solver_check_names_both_series_once() -> None:
+    fig = solver_check_figure(SOLVER_CASES["ordinary"])
+    (legend,) = fig.legends
+    assert [t.get_text() for t in legend.get_texts()] == [
+        "solver",
+        "real games, with 95% intervals",
+    ]
+    line, games = legend.legend_handles
+    assert isinstance(line, Line2D) and line.get_color() == PALETTE["blue"]
+    assert line.get_linestyle() == "-"
+    assert games is not None and not isinstance(games, Line2D)  # a dot with its bar
+
+
+def test_solver_check_prints_no_verdict() -> None:
+    for passed in (True, False):
+        fig = solver_check_figure(replace(SOLVER_CASES["ordinary"], passed=passed))
+        words = " ".join(t.get_text() for t in _figure_texts(fig)).lower()
+        assert "solver" in words
+        assert not any(w in words for w in ("pass", "fail", "gap", "bias", "3.1", "1.2"))
+
+
+@pytest.mark.parametrize("scale", [1, 2])
+@pytest.mark.parametrize("case", list(SOLVER_CASES))
+def test_solver_check_text_is_clear_of_everything(case: str, scale: int) -> None:
+    fig = solver_check_figure(SOLVER_CASES[case])
+    fig.set_dpi(scale * fig.dpi)
+    fig.draw_without_rendering()
+    texts = _figure_texts(fig)
+    assert len(texts) >= 3 + 2 + 2 + 5 + 3 * 5  # titles, axis labels, legend, y ticks, x ticks
+    boxes = [t.get_window_extent() for t in texts]
+    for i, (text, box) in enumerate(zip(texts, boxes, strict=True)):
+        name = text.get_text()
+        assert fig.bbox.x0 <= box.x0 and box.x1 <= fig.bbox.x1, name
+        assert fig.bbox.y0 <= box.y0 and box.y1 <= fig.bbox.y1, name
+        assert not any(box.overlaps(other) for other in boxes[:i]), name
+        for ax in fig.axes:
+            lines = _solver_lines(ax)
+            for ln in lines:
+                path = ln.get_path().transformed(ln.get_transform())
+                assert not path.intersects_bbox(box, filled=False), name
+            dots, _ = _games(ax)
+            reach = (dots.get_markersize() + dots.get_markeredgewidth()) / 2 * fig.dpi / 72
+            for x, y in ax.transData.transform(_xy(dots)) if len(_xy(dots)) else ():
+                around = Bbox.from_extents(x - reach, y - reach, x + reach, y + reach)
+                assert not box.overlaps(around), name
+
+
+def _with(values: NDArray[Any], i: int, value: float) -> NDArray[Any]:
+    out = values.copy()
+    out[i] = value
+    return out
+
+
+def _bad_cells() -> list[Any]:
+    ok = SOLVER_CASES["ordinary"]
+    return [
+        pytest.param(replace(ok, n=ok.n[1:]), "test.n ", id="short-n"),
+        pytest.param(replace(ok, actual=ok.actual[:, None]), "test.actual", id="2-d-actual"),
+        pytest.param(replace(ok, margin=-ok.margin), "test.margin", id="reversed-margins"),
+        pytest.param(replace(ok, time_bin=2 - ok.time_bin), "test.time_bin", id="reversed-bins"),
+        pytest.param(replace(ok, n=_with(ok.n, 4, -1)), "test.n ", id="negative-n"),
+        pytest.param(
+            replace(ok, predicted=100 * ok.predicted), "test.predicted", id="percent-predicted"
+        ),
+        pytest.param(replace(ok, actual=100 * ok.actual), "test.actual", id="percent-actual"),
+        pytest.param(
+            replace(ok, predicted=_with(ok.predicted, 20, np.nan)), "test.predicted", id="nan"
+        ),
+        pytest.param(
+            replace(ok, actual=_with(ok.actual, 20, -0.01)), "test.actual", id="negative-actual"
+        ),
+    ]
+
+
+@pytest.mark.parametrize("bad,message", _bad_cells())
+def test_bad_cells_raise(bad: CellTest, message: str) -> None:
+    with pytest.raises(ValueError, match=message.replace(".", r"\.")):
+        solver_check_figure(bad)
+
+
+# The change in comeback chances. Every number here is made up.
+
+DEFICIT = np.arange(1, 13)
+ANY_FOUL = "any defense may foul"
+
+
+def _gain(peak: float, at: float, width: float, base: float = 0.0) -> NDArray[np.float64]:
+    """Percentage points by deficit: a bump of height ``peak`` at ``at`` points behind."""
+    return np.asarray(base + peak * np.exp(-(((DEFICIT - at) / width) ** 2)))
+
+
+def _gain_band(center: NDArray[np.float64], half: float | NDArray[np.float64]) -> CurveBand:
+    return CurveBand("not shown", center, center - half, center + half)
+
+
+ORDINARY = {
+    24: _gain_band(_gain(4.2, 4, 1.8), 0.1 + _gain(0.5, 4, 2)),
+    60: _gain_band(_gain(3.1, 6, 2.8), 0.1 + _gain(0.4, 6, 3)),
+    120: _gain_band(_gain(2.0, 8, 4.0), 0.1 + _gain(0.3, 8, 4)),
+}
+TOUCHING = {
+    24: _gain_band(_gain(3.0, 5, 3), 0.3),
+    60: _gain_band(_gain(3.1, 5.1, 3), 0.3),
+    120: _gain_band(_gain(2.9, 5, 3.1), 0.3),
+}
+NEGATIVE = {
+    24: _gain_band(_gain(-3.5, 4, 2, 0.4), 0.4),
+    60: _gain_band(_gain(-1.5, 7, 3, 0.2), 0.4),
+    120: _gain_band(_gain(1.0, 9, 3, -0.6), 0.4),
+}
+ORDINARY_ANY = {24: _gain(2.6, 4, 1.7), 60: _gain(2.3, 6, 2.7), 120: _gain(1.7, 8, 3.9)}
+
+GAIN_CASES: dict[str, Callable[[], Figure]] = {
+    "ordinary": lambda: comeback_gain_figure(DEFICIT, ORDINARY, also=ORDINARY_ANY),
+    "no-dashes": lambda: comeback_gain_figure(DEFICIT, ORDINARY),
+    "nearly-touching": lambda: comeback_gain_figure(
+        DEFICIT, TOUCHING, also={s: c.center - 0.1 for s, c in TOUCHING.items()}
+    ),
+    "wide-band": lambda: comeback_gain_figure(
+        DEFICIT,
+        {**ORDINARY, 24: _gain_band(_gain(4.2, 4, 1.8), 6.0)},
+        also=ORDINARY_ANY,
+    ),
+    "negative": lambda: comeback_gain_figure(
+        DEFICIT, NEGATIVE, also={s: 0.7 * c.center for s, c in NEGATIVE.items()}
+    ),
+    "no-change": lambda: comeback_gain_figure(
+        DEFICIT,
+        {s: _gain_band(np.zeros(12), 0.0) for s in (24, 60)},
+        also={s: np.zeros(12) for s in (24, 60)},
+    ),
+    "one-curve": lambda: comeback_gain_figure(
+        DEFICIT, {24: ORDINARY[24]}, also={24: ORDINARY_ANY[24]}
+    ),
+    "four-curves": lambda: comeback_gain_figure(
+        DEFICIT,
+        {**ORDINARY, 12: _gain_band(_gain(5.5, 3.5, 1.2), 0.5)},
+        also={**ORDINARY_ANY, 12: _gain(3.5, 3.5, 1.2)},
+    ),
+}
+
+
+def _drawn(fig: Figure, values: NDArray[np.float64], linestyle: str) -> Line2D:
+    """The one line of that style with ``values`` at every deficit."""
+    found = [
+        ln
+        for ln in fig.axes[0].get_lines()
+        if ln.get_linestyle() == linestyle
+        and len(_xy(ln)) == len(values)
+        and np.allclose(_xy(ln), np.column_stack([np.arange(1, len(values) + 1), values]))
+    ]
+    assert len(found) == 1
+    return found[0]
+
+
+def _solid_curves(fig: Figure) -> dict[str, Line2D]:
+    """The curves of ``gains`` by color. The zero line has no markers, so it is not one."""
+    lines = [ln for ln in fig.axes[0].get_lines() if ln.get_marker() != "None"]
+    return {str(ln.get_color()): ln for ln in lines if ln.get_linestyle() == "-"}
+
+
+def test_gains_are_drawn_in_percentage_points_with_a_dot_at_each_deficit() -> None:
+    fig = GAIN_CASES["ordinary"]()
+    (ax,) = fig.axes
+    lines = [_drawn(fig, curve.center, "-") for curve in ORDINARY.values()]
+    for ln in lines:
+        assert ln.get_marker() not in ("None", "", None) and ln.get_markevery() is None
+        assert ln.get_markersize() >= 4
+    # A color and a marker shape of its own for each curve.
+    assert len({ln.get_color() for ln in lines}) == 3
+    assert len({ln.get_marker() for ln in lines}) == 3
+    assert ax.get_ylabel() == "change in win chance (points)"
+    assert "deficit" in ax.get_xlabel() and "(points)" in ax.get_xlabel()
+    fig.draw_without_rendering()
+    x0, x1 = ax.get_xlim()
+    ticks = [t.label1.get_text() for t in ax.xaxis.get_major_ticks() if x0 <= t.get_loc() <= x1]
+    assert ticks == [str(d) for d in DEFICIT]
+
+
+def test_gain_bands_cover_low_to_high_in_the_order_of_the_keys() -> None:
+    for gains in (ORDINARY, dict(reversed(ORDINARY.items()))):
+        fig = comeback_gain_figure(DEFICIT, gains)
+        bands = _shading(fig)
+        curves = list(_solid_curves(fig).values())
+        assert len(bands) == len(curves) == 3
+        for band, ln, curve in zip(bands, curves, gains.values(), strict=True):
+            np.testing.assert_allclose(_xy(ln)[:, 1], curve.center)
+            assert to_rgba(str(ln.get_color()))[:3] == tuple(band.get_facecolor()[0][:3])
+            corners = {tuple(np.round(v, 9)) for v in band.get_paths()[0].vertices}
+            for edge in (curve.low, curve.high):
+                assert {tuple(np.round(v, 9)) for v in np.column_stack([DEFICIT, edge])} <= corners
+
+
+@pytest.mark.parametrize("case", ["ordinary", "no-dashes", "one-curve", "four-curves"])
+def test_each_gain_curve_is_named_beside_it_by_its_seconds(case: str) -> None:
+    fig = GAIN_CASES[case]()
+    fig.draw_without_rendering()
+    curves = _solid_curves(fig)
+    texts = fig.axes[0].texts
+    want = {"one-curve": {24}, "four-curves": {12, 24, 60, 120}}.get(case, {24, 60, 120})
+    assert {t.get_text() for t in texts} == {f"{s} s left" for s in want}
+    for text in texts:
+        own = curves[text.get_color()]
+        seconds = int(text.get_text().split()[0])
+        center = {**ORDINARY, 12: _gain_band(_gain(5.5, 3.5, 1.2), 0.5)}[seconds].center
+        np.testing.assert_allclose(_xy(own)[:, 1], center)
+
+
+@pytest.mark.parametrize("case", list(GAIN_CASES))
+def test_each_gain_label_is_clearly_nearest_to_its_own_curve(case: str) -> None:
+    fig = GAIN_CASES[case]()
+    fig.draw_without_rendering()
+    for text in fig.axes[0].texts:
+        own = _gap_pt(fig, text, _solid_curves(fig)[str(text.get_color())])
+        for ln in fig.axes[0].get_lines():
+            if ln.get_marker() != "None" and ln.get_color() != text.get_color():
+                assert own + 2.5 < _gap_pt(fig, text, ln), text.get_text()
+
+
+def test_gain_labels_sit_by_the_largest_change() -> None:
+    for case, peaks in (("ordinary", {24: 4, 60: 6, 120: 8}), ("negative", {24: 4, 60: 7})):
+        fig = GAIN_CASES[case]()
+        fig.draw_without_rendering()
+        for seconds, peak in peaks.items():
+            box = _box_ft(fig.axes[0], _text(fig, f"{seconds} s left"))  # x in points behind
+            assert box.x0 - 0.75 <= peak <= box.x1 + 0.75, (case, seconds)
+
+
+def test_curves_too_close_for_a_label_are_in_the_legend_with_their_markers() -> None:
+    fig = GAIN_CASES["nearly-touching"]()
+    ax = fig.axes[0]
+    legend = ax.get_legend()
+    assert legend is not None
+    assert [t.get_text() for t in legend.get_texts()] == ["24 s left", "120 s left", ANY_FOUL]
+    assert [t.get_text() for t in ax.texts] == ["60 s left"]
+    for seconds, handle in zip((24, 120), legend.legend_handles, strict=False):
+        own = _drawn(fig, TOUCHING[seconds].center, "-")
+        assert isinstance(handle, Line2D)
+        assert (handle.get_color(), handle.get_marker()) == (own.get_color(), own.get_marker())
+
+
+def test_a_zero_line_runs_across_the_gains() -> None:
+    for make in GAIN_CASES.values():
+        ax = make().axes[0]
+        zero = [
+            ln
+            for ln in ax.get_lines()
+            if ln.get_marker() == "None" and ln.get_linestyle() == "-" and not _xy(ln)[:, 1].any()
+        ]
+        assert len(zero) == 1
+        assert (_xy(zero[0])[0, 0], _xy(zero[0])[-1, 0]) == ax.get_xlim()
+        lo, hi = ax.get_ylim()
+        assert lo < 0 < hi
+
+
+def test_also_draws_one_dashed_curve_per_key_in_the_same_color() -> None:
+    # The keys of ``also`` come in another order than those of ``gains``.
+    shuffled = {s: ORDINARY_ANY[s] for s in (120, 24, 60)}
+    for also in (ORDINARY_ANY, shuffled):
+        fig = comeback_gain_figure(DEFICIT, ORDINARY, also=also)
+        for s, values in ORDINARY_ANY.items():
+            solid, dashed = _drawn(fig, ORDINARY[s].center, "-"), _drawn(fig, values, "--")
+            assert dashed.get_color() == solid.get_color()
+            assert dashed.get_marker() == solid.get_marker()
+            assert dashed.get_markerfacecolor() == "white" != solid.get_markerfacecolor()
+        assert sum(ln.get_linestyle() == "--" for ln in fig.axes[0].get_lines()) == 3
+
+
+@pytest.mark.parametrize("case", list(GAIN_CASES))
+def test_dashes_have_one_legend_entry(case: str) -> None:
+    fig = GAIN_CASES[case]()
+    legend = fig.axes[0].get_legend()
+    names = [t.get_text() for t in legend.get_texts()] if legend is not None else []
+    assert names.count(ANY_FOUL) == (0 if case == "no-dashes" else 1)
+    if case != "no-dashes":
+        assert legend is not None
+        handle = legend.legend_handles[names.index(ANY_FOUL)]
+        assert isinstance(handle, Line2D) and handle.get_linestyle() == "--"
+        # It stands for the dashes of every color, so it has none of their colors.
+        assert handle.get_color() not in {ln.get_color() for ln in fig.axes[0].get_lines()}
+    # Each curve is named exactly once, beside it or in the legend.
+    seconds = [t.get_text() for t in _plot_texts(fig.axes[0]) if t.get_text().endswith(" s left")]
+    assert len(seconds) == len(set(seconds)) == len(_solid_curves(fig))
+
+
+@pytest.mark.parametrize("case", [k for k in GAIN_CASES if k != "no-dashes"])
+def test_the_legend_sits_above_everything_drawn(case: str) -> None:
+    fig = GAIN_CASES[case]()
+    fig.draw_without_rendering()
+    ax = fig.axes[0]
+    legend = ax.get_legend()
+    assert legend is not None
+    highest = max(
+        *(_xy(ln)[:, 1].max() for ln in ax.get_lines()),
+        *(band.get_paths()[0].vertices[:, 1].max() for band in _shading(fig)),
+    )
+    assert legend.get_window_extent().y0 > ax.transData.transform((1.0, highest))[1]
+
+
+@pytest.mark.parametrize("also", [None, {}])
+def test_no_legend_entry_without_dashes(also: dict[int, NDArray[np.float64]] | None) -> None:
+    fig = comeback_gain_figure(DEFICIT, ORDINARY, also=also)
+    assert not any(ln.get_linestyle() == "--" for ln in fig.axes[0].get_lines())
+    assert all(t.get_text() != ANY_FOUL for t in _plot_texts(fig.axes[0]))
+
+
+@pytest.mark.parametrize("case", list(GAIN_CASES))
+def test_gain_axis_holds_everything_and_signs_its_ticks(case: str) -> None:
+    fig = GAIN_CASES[case]()
+    fig.draw_without_rendering()
+    ax = fig.axes[0]
+    lo, hi = ax.get_ylim()
+    for ln in ax.get_lines():
+        assert lo < _xy(ln)[:, 1].min() and _xy(ln)[:, 1].max() < hi
+    for band in _shading(fig):
+        y = band.get_paths()[0].vertices[:, 1]
+        assert lo < y.min() and y.max() < hi
+    ticks = {t.get_loc(): t.label1.get_text() for t in ax.yaxis.get_major_ticks()}
+    shown = {loc: text for loc, text in ticks.items() if lo <= loc <= hi}
+    assert len(shown) >= 3
+    for loc, text in shown.items():
+        sign = "" if abs(loc) < 1e-9 else "+" if loc > 0 else "\u2212"
+        assert text == f"{sign}{abs(round(loc, 9)):g}"
+
+
+def test_a_flat_result_does_not_fill_the_gain_axis() -> None:
+    noise = 1e-12 * np.cos(DEFICIT)
+    lo, hi = comeback_gain_figure(DEFICIT, {24: _gain_band(noise, 0.0)}).axes[0].get_ylim()
+    assert hi - lo >= 0.5
+
+
+@pytest.mark.parametrize("scale", [1, 2])
+@pytest.mark.parametrize("case", list(GAIN_CASES))
+def test_gain_labels_are_clear_of_everything(case: str, scale: int) -> None:
+    fig = GAIN_CASES[case]()
+    fig.set_dpi(scale * fig.dpi)
+    _check_texts_are_apart_and_inside(fig)
+    _check_no_line_or_marker_runs_through_a_label(fig)
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        *(pytest.param(lambda t=t: solver_check_figure(t), id=k) for k, t in SOLVER_CASES.items()),
+        *(pytest.param(f, id=f"gain-{k}") for k, f in GAIN_CASES.items()),
+    ],
+)
+def test_late_game_text_is_readable_on_a_phone(make: Callable[[], Figure]) -> None:
+    fig = make()
+    sizes = [t.get_fontsize() for t in _figure_texts(fig)]
+    assert min(sizes) >= 9.0
+    assert min(sizes) / 72 / fig.get_figwidth() * 350 >= 7.0  # px, on a screen 350 px wide
+
+
+def _bad_gains() -> list[Any]:
+    ok = ORDINARY[24]
+    c = ok.center
+    return [
+        pytest.param({}, None, "gains must", id="no-gains"),
+        pytest.param(dict.fromkeys(range(1, 6), ok), None, "gains must", id="five-gains"),
+        pytest.param(
+            {24: CurveBand("x", c[1:], ok.low, ok.high)}, None, "gains.24.*as deficit", id="short"
+        ),
+        pytest.param({24: CurveBand("x", _with_nan(c), ok.low, ok.high)}, None, "24.*NaN", id="n"),
+        pytest.param(
+            {60: ok, 24: CurveBand("x", c, c + 0.1, c + 0.2)}, None, "gains.24.*low <=", id="above"
+        ),
+        pytest.param(
+            {60: ok, 24: CurveBand("x", c, c - 0.2, c - 0.1)}, None, "gains.24.*low <=", id="below"
+        ),
+        pytest.param({24: ok}, {24: c[1:]}, "also.24.*as deficit", id="short-also"),
+        pytest.param({24: ok}, {24: _with_nan(c)}, "also.24.*NaN", id="nan-also"),
+        pytest.param({24: ok}, {24: c, 60: c}, "also.*60", id="also-without-a-curve"),
+    ]
+
+
+@pytest.mark.parametrize("gains,also,message", _bad_gains())
+def test_bad_gains_raise(gains: Any, also: Any, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        comeback_gain_figure(DEFICIT, gains, also=also)
+
+
+@pytest.mark.parametrize(
+    "deficit",
+    [DEFICIT[::-1], -DEFICIT[::-1], DEFICIT + 0.5, DEFICIT - 1, _with(1.0 * DEFICIT, 11, np.inf)],
+    ids=["decreasing", "margins", "halves", "from-0", "infinite"],
+)
+def test_bad_deficits_raise(deficit: NDArray[np.float64]) -> None:
+    with pytest.raises(ValueError, match="deficit"):
+        comeback_gain_figure(deficit, ORDINARY)

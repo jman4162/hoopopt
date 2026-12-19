@@ -6,7 +6,7 @@ Every function returns a ``Figure`` and leaves the backend and closing to the ca
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import product
 from typing import Any
 
@@ -23,6 +23,7 @@ from hoopopt.geometry import Court, arc_points, three_point_line_points
 from hoopopt.rules import RuleSet
 from hoopopt.shots.binned import BinTable
 from hoopopt.shots.selection import ConcentrationTable, top_share
+from hoopopt.simulation.compare import TIME_BINS_S, CellTest
 
 PALETTE: dict[str, str] = {
     "blue": "#0072B2",
@@ -423,11 +424,12 @@ def shooter_concentration_figure(
     return fig
 
 
-# Direct labels for the two calibration figures.
+# Direct labels for the calibration figures and the comeback gains.
 
 _LABEL_GAP_PT = 4.0  # clear space kept around a label
 _LABEL_WIDE_GAP_PT = 10.0  # space kept from anything the label does not name, if there is room
 _LABEL_REACH_PT = 24.0  # a label farther than this from its line goes in the legend instead
+_LABEL_LEAD_PT = 3.0  # a label is nearer to its own line than to its rivals by this much
 _LEGEND_ROW_PT = 15.0
 _CURVE_COLORS = ("blue", "green", "muted")
 _REQUIRED_STYLES = (("vermillion", "--"), ("ink", "-"), ("green", "-."))
@@ -435,11 +437,13 @@ _REQUIRED_STYLES = (("vermillion", "--"), ("ink", "-"), ("green", "-."))
 
 @dataclass(frozen=True)
 class CurveBand:
-    """A curve with an interval around it, one entry per radius, and the name shown on it.
+    """A curve with an interval around it, one entry per x value, and the name shown on it.
 
-    ``low <= center <= high`` must hold at every radius; the figures check it.
+    ``low <= center <= high`` must hold at every entry; the figures check it.
     ``center``, ``low`` and ``high`` share a unit: expected points per attempt for
-    :func:`line_value_figure`, make probability (0 to 1) for :func:`accuracy_margin_figure`.
+    :func:`line_value_figure`, make probability (0 to 1) for :func:`accuracy_margin_figure`,
+    percentage points of win chance for :func:`comeback_gain_figure`, which names its curves
+    itself and does not show ``label``.
     """
 
     label: str
@@ -480,6 +484,9 @@ class _Label:
     """Text that names ``handle`` and belongs right next to one of ``beside``.
 
     ``start`` is the preferred place along the strip, from 0 (left end) to 1 (right end).
+    ``rivals`` are lines a reader could take it to name by mistake. With them, the last strip of
+    ``beside`` must be the label's own line, and a spot counts only if it is clearly nearer to
+    that line than to every rival.
     """
 
     text: str
@@ -487,6 +494,7 @@ class _Label:
     color: str
     beside: tuple[_Strip, ...]
     start: float = 0.0
+    rivals: tuple[_Strip, ...] = ()
 
 
 def _in_pixels(ax: Axes, strip: _Strip) -> _Strip:
@@ -530,10 +538,17 @@ def _candidates(
             yield float(x0), low - gap - slide - h, low - gap - slide, low
 
 
+def _gap_to_line(line: _Strip, x0: float, x1: float, y0: float, y1: float) -> float:
+    """Shortest vertical distance from a box to a line passing over or under it."""
+    y = np.interp(np.linspace(x0, x1, 25), line.x, line.low)
+    return float(np.maximum(y0 - y, y - y1).clip(min=0.0).min())
+
+
 def _find_spot(
     size: tuple[float, float],
     start: float,
     beside: Sequence[_Strip],
+    rivals: Sequence[_Strip],
     avoid: Sequence[tuple[_Strip, float]],
     frame: tuple[float, float, float, float],
     px_per_pt: float,
@@ -542,8 +557,9 @@ def _find_spot(
 
     ``size`` is the label's width and height, ``start`` its preferred place along the strip
     (0 to 1), and ``avoid`` pairs each strip with the space to keep from it. A spot with a line
-    or marker between it and its own strip does not count. ``frame`` is the (left, bottom,
-    right, top) to stay in. Everything but ``start`` is in pixels.
+    or marker between it and its own strip does not count, nor does one that is not clearly
+    nearer to the last of ``beside`` than to each line of ``rivals``. ``frame`` is the (left,
+    bottom, right, top) to stay in. Everything but ``start`` is in pixels.
     """
     w, h = size
     gap = _LABEL_GAP_PT * px_per_pt
@@ -563,7 +579,9 @@ def _find_spot(
                     if other.rank == 0 and low < near[0] and near[1] < high:
                         break
                 else:
-                    return x0, y0
+                    limit = _gap_to_line(beside[-1], x0, x1, y0, y1) + _LABEL_LEAD_PT * px_per_pt
+                    if all(_gap_to_line(line, x0, x1, y0, y1) >= limit for line in rivals):
+                        return x0, y0
     return None
 
 
@@ -588,6 +606,7 @@ def _find_spots(
     spots: list[tuple[float, float] | None] = []
     for label, size in zip(labels, sizes, strict=True):
         beside = [_in_pixels(ax, s) for s in label.beside]
+        rivals = [_in_pixels(ax, s) for s in label.rivals]
         spot = None
         # Clear of everything if possible, then over shading, then over bands; each time with
         # wide space around the label first.
@@ -597,7 +616,7 @@ def _find_spots(
                 for s, px in drawn
                 if s.rank <= rank
             ]
-            spot = _find_spot(size, label.start, beside, avoid, frame, px_per_pt)
+            spot = _find_spot(size, label.start, beside, rivals, avoid, frame, px_per_pt)
             if spot is not None:
                 x = np.array([spot[0], spot[0] + size[0]])
                 y = np.full(2, spot[1])
@@ -608,11 +627,17 @@ def _find_spots(
     return spots
 
 
-def _draw_labels(ax: Axes, labels: Sequence[_Label], strips: Sequence[_Strip]) -> None:
+def _draw_labels(
+    ax: Axes,
+    labels: Sequence[_Label],
+    strips: Sequence[_Strip],
+    legend_only: Sequence[Line2D] = (),
+) -> None:
     """Write each label beside its line, clear of ``strips`` and of the other labels.
 
     A label that fits nowhere beside its line goes in a legend, and the y range grows upward to
-    make room for it. Call this last: it needs the final axes position and limits.
+    make room for it. ``legend_only`` handles always go there, under their own names. Call this
+    last: it needs the final axes position and limits.
     """
     texts = [
         ax.text(0, 0, lb.text, color=lb.color, fontsize=_FONT, ha="left", va="bottom")
@@ -626,9 +651,10 @@ def _draw_labels(ax: Axes, labels: Sequence[_Label], strips: Sequence[_Strip]) -
     while True:
         spots = _find_spots(ax, labels, sizes, strips, high)
         missing = [lb for lb, spot in zip(labels, spots, strict=True) if spot is None]
-        if len(missing) <= rows:
+        needed = len(missing) + len(legend_only)
+        if needed <= rows:
             break
-        rows = len(missing)
+        rows = needed
         room = height_pt - rows * _LEGEND_ROW_PT - 2 * _LABEL_GAP_PT
         ax.set_ylim(low, low + (high - low) * height_pt / room)
     for text, spot in zip(texts, spots, strict=True):
@@ -636,33 +662,37 @@ def _draw_labels(ax: Axes, labels: Sequence[_Label], strips: Sequence[_Strip]) -
             text.remove()
         else:
             text.set_position(tuple(ax.transData.inverted().transform(spot)))
-    if missing:
+    if missing or legend_only:
         ax.legend(
-            [lb.handle for lb in missing],
-            [lb.text for lb in missing],
+            [*(lb.handle for lb in missing), *legend_only],
+            [*(lb.text for lb in missing), *(str(h.get_label()) for h in legend_only)],
             loc="upper right",
             frameon=False,
             fontsize=_FONT,
         )
 
 
-def _check_lengths(radii: NDArray[np.float64], named: Mapping[str, ArrayLike]) -> None:
-    if radii.ndim != 1 or len(radii) < 2 or not np.all(np.diff(radii) > 0):
-        raise ValueError("radii_ft must be a 1-D array of at least two increasing distances")
+def _check_lengths(
+    x: NDArray[np.float64], named: Mapping[str, ArrayLike], x_name: str = "radii_ft"
+) -> None:
+    if x.ndim != 1 or len(x) < 2 or not np.all(np.diff(x) > 0):
+        raise ValueError(f"{x_name} must be a 1-D array of at least two increasing values")
     for name, values in named.items():
         v = np.asarray(values, dtype=np.float64)
-        if v.shape != radii.shape:
-            raise ValueError(f"{name} must have the same length as radii_ft")
+        if v.shape != x.shape:
+            raise ValueError(f"{name} must have the same length as {x_name}")
         if not np.all(np.isfinite(v)):
             raise ValueError(f"{name} contains NaN or infinite values")
 
 
-def _check_curve(radii: NDArray[np.float64], curve: CurveBand) -> None:
+def _check_curve(x: NDArray[np.float64], curve: CurveBand, x_name: str = "radii_ft") -> None:
     parts = {"center": curve.center, "low": curve.low, "high": curve.high}
-    _check_lengths(radii, {f"{part} of {curve.label!r}": v for part, v in parts.items()})
+    _check_lengths(x, {f"{part} of {curve.label!r}": v for part, v in parts.items()}, x_name)
     low, center, high = (np.asarray(v) for v in (curve.low, curve.center, curve.high))
     if np.any(low > center) or np.any(center > high):
-        raise ValueError(f"{curve.label!r} must have low <= center <= high at every radius")
+        raise ValueError(
+            f"{curve.label!r} must have low <= center <= high at every entry of {x_name}"
+        )
 
 
 def _calibration_axes(radii: NDArray[np.float64]) -> tuple[Figure, Axes]:
@@ -884,4 +914,232 @@ def accuracy_margin_figure(
     _set_y_range(ax, strips, cap=100.0)
     ax.yaxis.set_major_formatter(lambda v, _: f"{v:g}%")
     _draw_labels(ax, labels, strips)
+    return fig
+
+
+# The two late-game figures. They are 6 in wide, so their text stays readable on a phone.
+
+_MARGINS = np.arange(-8, 9)  # the offense's lead in points, one cell each
+_Z_95 = 1.959963984540054  # 97.5th percentile of the standard normal distribution
+_DOT_PT = 5.0
+_HOLLOW_PT = 3.5
+_GAIN_STYLES = (("blue", "o"), ("vermillion", "s"), ("green", "^"), ("muted", "D"))
+
+
+def _wilson_interval(
+    share: NDArray[np.float64], n: NDArray[np.float64]
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Low and high ends of the 95% Wilson interval for ``share``, as probabilities.
+
+    ``share`` is the part of ``n`` independent trials that succeeded, from 0 to 1, with ``n``
+    above 0.
+    """
+    z2 = _Z_95**2
+    middle = (share + z2 / (2 * n)) / (1 + z2 / n)
+    half = _Z_95 * np.sqrt(share * (1 - share) / n + z2 / (4 * n**2)) / (1 + z2 / n)
+    # The interval always holds the share; clipping keeps that true after rounding.
+    return np.clip(middle - half, 0.0, share), np.clip(middle + half, share, 1.0)
+
+
+def _check_cells(test: CellTest) -> None:
+    n_bins = len(TIME_BINS_S)
+    shape = (n_bins * len(_MARGINS),)
+    for name in ("margin", "time_bin", "n", "predicted", "actual"):
+        if np.shape(getattr(test, name)) != shape:
+            raise ValueError(f"test.{name} must be a 1-D array of {shape[0]} cells")
+    if not np.array_equal(test.time_bin, np.repeat(np.arange(n_bins), len(_MARGINS))):
+        raise ValueError("test.time_bin must hold the time bins in order, 17 cells each")
+    if not np.array_equal(test.margin, np.tile(_MARGINS, n_bins)):
+        raise ValueError("test.margin must run from -8 to 8 in each time bin")
+    if np.any(test.n < 0):
+        raise ValueError("test.n must not be negative")
+    for name in ("predicted", "actual"):
+        p = getattr(test, name)[test.n > 0]
+        if not np.all((p >= 0) & (p <= 1)):
+            raise ValueError(
+                f"test.{name} must hold probabilities (0 to 1) where test.n is above 0"
+            )
+
+
+def solver_check_figure(test: CellTest) -> Figure:
+    """The solver's win chance against the share of real possessions whose offense won.
+
+    One panel per time bin of ``test``, with the offense's lead in points along the bottom and
+    win chance in percent on one shared axis. The line is ``test.predicted`` and breaks where a
+    cell has no possessions; a cell between two such cells gets a short stroke. The dots are
+    ``test.actual`` and leave empty cells out. Both are probabilities in ``test`` and are drawn
+    in percent.
+
+    The bars are 95% Wilson intervals for each share. They treat possessions as independent.
+    Possessions of one game share a winner, so the bars are somewhat too short, and the caption
+    has to say so. The figure does not say whether the solver passed, so the caption has to do
+    that too.
+
+    Raises ``ValueError``, naming the field, for cells that are not the 51 of :class:`CellTest` in
+    its order, a negative count, and a predicted or actual value that is not a probability in a
+    cell with possessions.
+    """
+    _check_cells(test)
+    fig = _new_figure(figsize=(6.0, 3.8))
+    fig.subplots_adjust(left=0.12, right=0.985, top=0.83, bottom=0.135, wspace=0.1)
+    axes = fig.subplots(1, len(TIME_BINS_S), sharex=True, sharey=True)
+    blue, ink = PALETTE["blue"], PALETTE["ink"]
+    for i, (ax, (first_s, last_s)) in enumerate(zip(axes, TIME_BINS_S, strict=True)):
+        cell = test.time_bin == i
+        n, has = test.n[cell].astype(np.float64), test.n[cell] > 0
+        solver = np.where(has, 100 * test.predicted[cell], np.nan)
+        # Values at 0% and 100% sit on the edge of the plot, so nothing is clipped there.
+        (line,) = ax.plot(_MARGINS, solver, color=blue, linewidth=1.6, clip_on=False)
+        beside = np.concatenate([[False], has, [False]])
+        alone = has & ~beside[:-2] & ~beside[2:]  # a line needs two neighbors to show
+        ax.plot(
+            _MARGINS[alone],
+            solver[alone],
+            color=blue,
+            linestyle="none",
+            marker="_",
+            markersize=8.0,
+            markeredgewidth=1.6,
+            clip_on=False,
+        )
+        share = test.actual[cell][has]
+        low, high = _wilson_interval(share, n[has])
+        games = ax.errorbar(
+            _MARGINS[has],
+            100 * share,
+            yerr=100 * np.vstack([share - low, high - share]),
+            color=ink,
+            linestyle="none",
+            elinewidth=1.1,
+            marker="o",
+            markersize=_DOT_PT,
+            markeredgecolor="white",
+            markeredgewidth=0.6,
+            zorder=3,
+            clip_on=False,
+        )
+        ax.set_title(f"{first_s} to {last_s} s left", fontsize=_FONT)
+        _style(ax)
+    axes[0].set_xlim(-8.6, 8.6)
+    axes[0].set_xticks([-8, -4, 0, 4, 8])
+    axes[0].set_ylim(0, 100)
+    axes[0].set_yticks([0, 25, 50, 75, 100])
+    axes[0].yaxis.set_major_formatter(lambda v, _: f"{v:g}%")
+    axes[0].set_ylabel("win chance (%)")
+    axes[1].set_xlabel("offense's lead at the start of the possession (points)")
+    fig.legend(
+        [line, games],
+        ["solver", "real games, with 95% intervals"],
+        loc="upper center",
+        ncols=2,
+        frameon=False,
+        fontsize=_FONT,
+    )
+    return fig
+
+
+def _signed(value: float, _: object = None) -> str:
+    """Tick label with a plus or minus sign, and none on zero."""
+    if abs(value) < 1e-9:
+        return "0"
+    return f"{value:+g}".replace("-", "\u2212")
+
+
+def comeback_gain_figure(
+    deficit: ArrayLike,
+    gains: Mapping[int, CurveBand],
+    *,
+    also: Mapping[int, ArrayLike] | None = None,
+) -> Figure:
+    """Change in the offense's win chance by how far it trails, one curve per time left.
+
+    ``deficit`` holds whole points behind, increasing, from 1. The keys of ``gains`` are seconds
+    left, and each curve is named by its key ("24 s left"); :attr:`CurveBand.label` is not shown.
+    Curves and bands are in percentage points of win chance, one entry per deficit, and are drawn
+    in the order of the keys with a marker at every deficit.
+
+    ``also`` holds the same change, in percentage points, when any defense may foul, under the
+    same keys: one dashed curve each with hollow markers, in the color of its solid one, and one
+    legend entry for all of them. Keys of ``gains`` may be missing from it.
+
+    Labels are placed for the size and margins of the returned figure, so do not resize it or
+    lay it out again. Saving it at another dpi is fine.
+
+    The figure does not say what the bands cover or which change it shows, so the caption has to.
+    Raises ``ValueError`` for deficits that are not increasing whole numbers from 1, no curves or
+    more than four, a key of ``also`` that ``gains`` lacks, and a curve whose length differs from
+    ``deficit``, that holds NaN or infinite values or that leaves its band.
+    """
+    x = np.asarray(deficit, dtype=np.float64)
+    _check_lengths(x, {}, "deficit")
+    if x[0] < 1 or not np.all(np.isfinite(x) & (x == np.round(x))):
+        raise ValueError("deficit must hold whole points behind, 1 or more")
+    if not 1 <= len(gains) <= len(_GAIN_STYLES):
+        raise ValueError(f"gains must hold 1 to {len(_GAIN_STYLES)} curves")
+    for seconds, curve in gains.items():
+        _check_curve(x, replace(curve, label=f"gains[{seconds}]"), "deficit")
+    dashed = {} if also is None else also
+    _check_lengths(x, {f"also[{seconds}]": v for seconds, v in dashed.items()}, "deficit")
+    unknown = [seconds for seconds in dashed if seconds not in gains]
+    if unknown:
+        raise ValueError(f"also has keys that gains lacks: {unknown}")
+
+    fig = _new_figure(figsize=(6.0, 4.2))
+    ax = fig.add_subplot(111)
+    fig.subplots_adjust(left=0.115, right=0.985, top=0.975, bottom=0.12)
+    margin = 0.025 * (x[-1] - x[0])  # room for a marker at either end
+    ends = np.array([x[0] - margin, x[-1] + margin])
+    ax.set_xlim(*ends)
+    ax.xaxis.set_major_locator(MaxNLocator(nbins=12, integer=True))
+    ax.set_xlabel("offense's deficit (points)")
+    ax.set_ylabel("change in win chance (points)")
+
+    ax.plot(ends, np.zeros(2), color=PALETTE["muted"], linewidth=1.0)
+    strips = [_Strip(ends, np.zeros(2), np.zeros(2), radius=0.5)]
+    labels: list[_Label] = []
+    lines: dict[int, list[_Strip]] = {}  # what each key draws, besides its band
+    for (seconds, curve), (color_name, marker) in zip(gains.items(), _GAIN_STYLES, strict=False):
+        color = PALETTE[color_name]
+        label, (band, line) = _draw_curve(ax, x, replace(curve, label=f"{seconds} s left"), color)
+        label.handle.set(
+            marker=marker, markersize=_DOT_PT, markeredgecolor="white", markeredgewidth=0.6
+        )
+        line = replace(line, radius=_DOT_PT / 2 + 0.3)
+        # Name each curve near its largest change, where it tends to be apart from the others.
+        largest = x[np.argmax(np.abs(line.low))]
+        start = float((largest - x[0]) / (x[-1] - x[0]))
+        labels.append(replace(label, beside=(band, line), start=start))
+        strips += [band, line]
+        lines[seconds] = [line]
+        if seconds in dashed:
+            y = np.asarray(dashed[seconds], dtype=np.float64)
+            ax.plot(
+                x,
+                y,
+                color=color,
+                linewidth=1.2,
+                linestyle="--",
+                marker=marker,
+                markersize=_HOLLOW_PT,
+                markerfacecolor="white",
+                markeredgewidth=0.9,
+            )
+            lines[seconds].append(_Strip(x, y, y, radius=_HOLLOW_PT / 2 + 0.45))
+            strips.append(lines[seconds][-1])
+    labels = [
+        replace(label, rivals=tuple(s for other in lines if other != seconds for s in lines[other]))
+        for seconds, label in zip(lines, labels, strict=True)
+    ]
+
+    _style(ax)
+    low = min(float(np.min(s.low)) for s in strips)
+    high = max(float(np.max(s.high)) for s in strips)
+    pad = max(0.05 * (high - low), 0.25)  # a flat result stays flat
+    ax.set_ylim(low - pad, high + pad)
+    ax.yaxis.set_major_locator(MaxNLocator(nbins=7, steps=[1, 2, 5, 10]))
+    ax.yaxis.set_major_formatter(_signed)
+    fouls = Line2D(
+        [], [], color=PALETTE["ink"], linewidth=1.4, linestyle="--", label="any defense may foul"
+    )
+    _draw_labels(ax, labels, strips, [fouls] if dashed else [])
     return fig
