@@ -37,7 +37,7 @@ _FIRST_OF_TWO = 11
 _LAST_OF_TRIP = (10, 12, 15)
 _SHOOTING_FOUL = 2
 _INTENTIONAL_FOULS = (1, 28)  # personal foul, personal take foul
-_TECHNICAL_FOULS = (11, 12, 13, 16, 17, 18, 19, 25, 30, 32)
+_TECHNICAL_FOULS = (11, 12, 13, 16, 17, 18, 19, 25, 30, 32, 33)
 
 _FOURTH = pl.col("period") == 4
 _LATE_START = _FOURTH & pl.col("start_s").is_between(1, _LATE_S)
@@ -176,6 +176,20 @@ def _fouls_behind_trips(fourth: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def _trips_by_foul_code(trips: pl.DataFrame, behind: pl.DataFrame) -> dict[str, int]:
+    """Number of ``trips`` by the action code of the foul behind them, and "none" without one.
+
+    ``trips`` are free throws "1 of 2" and ``behind`` comes from ``_fouls_behind_trips``.
+    """
+    of_trip = behind.select("game", order="trip", foul="action")
+    code = trips.join(of_trip, on=["game", "order"], how="left")["foul"]
+    known = code.drop_nulls()
+    return {
+        **{str(c): int((known == c).sum()) for c in known.unique().sort().to_list()},
+        "none": code.null_count(),
+    }
+
+
 def _foul_waits(possessions: pl.DataFrame, fouls: pl.DataFrame) -> pl.DataFrame:
     """Seconds (``wait``) from the start of a close late possession to its intentional foul.
 
@@ -226,11 +240,11 @@ def late_sample(possessions: pl.DataFrame, events: pl.DataFrame, shots: pl.DataF
     A game whose last recorded score is tied is left out of ``possessions``, as in
     ``close_possessions``, and counts in every other part.
 
-    In ``dropped``, four counts cover only plays within 8 points: ``events_without_shot``,
-    ``misses_without_rebound``, ``rebounds_at_zero`` and ``free_throws_without_foul``. The others
-    cover any margin: ``shots_without_event``, ``attempts_without_team`` (which have no margin),
-    ``makes_with_wrong_score``, ``possessions_with_two_records``, ``games_without_possessions`` and
-    ``games_without_winner``.
+    In ``dropped`` and ``dropped_out_of``, four counts cover only plays within 8 points:
+    ``events_without_shot``, ``misses_without_rebound``, ``rebounds_at_zero`` and
+    ``free_throws_without_foul``. The others cover any margin: ``shots_without_event``,
+    ``attempts_without_team`` (which have no margin), ``makes_with_wrong_score``,
+    ``possessions_with_two_records``, ``games_without_possessions`` and ``games_without_winner``.
 
     Raises ``ValueError``, naming the game, if the shot table uses an event number twice, and for
     the reasons given in ``close_possessions``.
@@ -288,9 +302,8 @@ def late_sample(possessions: pl.DataFrame, events: pl.DataFrame, shots: pl.DataF
     all_field_goals = events.filter(pl.col("type").is_in(_FIELD_GOALS))
     scored = attempts.filter(~pl.col("is_miss"))
     first_of_two = free_throws.filter(pl.col("action") == _FIRST_OF_TWO)
-    unexplained = first_of_two.join(
-        behind, left_on=["game", "order"], right_on=["game", "trip"], how="anti"
-    )
+    trips = _trips_by_foul_code(first_of_two, behind)
+    n_misses = sum(rows.height for rows in misses.values())
     silent_games = codes.join(possessions, on="game_id", how="anti")
     return LateSample(
         game_ids=codes["game_id"].to_numpy().astype(np.str_),
@@ -320,7 +333,7 @@ def late_sample(possessions: pl.DataFrame, events: pl.DataFrame, shots: pl.DataF
                 rows.filter(~pl.col("rebounded")).height for rows in misses.values()
             ),
             "rebounds_at_zero": sum(rows.filter(at_zero).height for rows in misses.values()),
-            "free_throws_without_foul": unexplained.height,
+            "free_throws_without_foul": trips["none"],
             "attempts_without_team": no_team.height,
             "makes_with_wrong_score": scored.height - scored.filter(pl.col("right_step")).height,
             "possessions_with_two_records": possessions.filter(
@@ -329,4 +342,17 @@ def late_sample(possessions: pl.DataFrame, events: pl.DataFrame, shots: pl.DataF
             "games_without_possessions": silent_games.height,
             "games_without_winner": games_without_winner(events),
         },
+        dropped_out_of={
+            "events_without_shot": field_goals.height,
+            "shots_without_event": late_shots.height,
+            "misses_without_rebound": n_misses,
+            "rebounds_at_zero": n_misses,
+            "free_throws_without_foul": first_of_two.height,
+            "attempts_without_team": attempts.filter(can_count).height,
+            "makes_with_wrong_score": scored.height,
+            "possessions_with_two_records": possessions.filter(_LATE_START).height,
+            "games_without_possessions": codes.height,
+            "games_without_winner": codes.height,
+        },
+        trips_by_foul_code=trips,
     )

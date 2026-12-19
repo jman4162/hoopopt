@@ -80,12 +80,17 @@ class LateSample:
     - ``attempts_without_team``: shots and free throws of a trip (technical, flagrant and
       clear-path ones left out) with no known team. They have no margin and are in no rate.
     - ``makes_with_wrong_score``: made shots and free throws, at any margin, after which the
-      recorded score did not rise by their points for their own team only. This alone does not take
-      them out of the rates.
+      recorded score did not rise by their points for their own team only. A make without a known
+      team counts as wrong. This alone does not take a make out of the rates.
     - ``possessions_with_two_records``: possessions, at any margin, whose key holds two records.
       They stay in the sample.
     - ``games_without_possessions``: games in the event file with no possession in any period.
     - ``games_without_winner``: games whose last recorded score is tied.
+
+    ``dropped_out_of`` has, under the same names, how many of these plays, possessions or games
+    there were in all. ``trips_by_foul_code`` counts the late free throws "1 of 2" within 8 points
+    by the action code of the foul behind them, as text, with "none" for those that have no foul
+    behind them. Its counts add up to the number of such free throws.
     """
 
     game_ids: NDArray[np.str_]
@@ -96,6 +101,8 @@ class LateSample:
     foul_wait: Counted
     possessions: ClosePossessions
     dropped: Mapping[str, int]
+    dropped_out_of: Mapping[str, int]
+    trips_by_foul_code: Mapping[str, int]
 
 
 @dataclass(frozen=True)
@@ -108,7 +115,8 @@ class LateRates:
     shooting foul worth two free throws. ``ft`` is the free-throw make probability. ``r2``, ``r3``
     and ``r_ft`` are the shares of missed twos, threes and last free throws that the offense
     rebounds. ``h`` is turnovers per second of possession. ``k`` is the whole number of seconds,
-    at least 1, before a trailing defense fouls on purpose.
+    at least 1, before a foul on purpose. It is measured on trailing defenses, and the solver uses
+    it for any defense that may foul.
     """
 
     p2: float

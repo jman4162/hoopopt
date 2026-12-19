@@ -61,6 +61,8 @@ def _sample(n_games: int = 1, **parts: Any) -> LateSample:
             season=none.astype(np.str_),
         ),
         dropped={},
+        dropped_out_of={},
+        trips_by_foul_code={},
     )
     return dataclasses.replace(sample, **parts)
 

@@ -344,7 +344,7 @@ def test_the_foul_behind_free_throws() -> None:
     assert fouls(Game().foul(61, AWAY, 2).two_free_throws(60, HOME)) == 0
     assert fouls(Game().two_free_throws(60, HOME).foul(60, AWAY, 2)) == 0
     # Technical fouls in between are skipped; a foul of no known team is no one's.
-    for code in (11, 12, 13, 16, 17, 18, 19, 25, 30, 32):
+    for code in (11, 12, 13, 16, 17, 18, 19, 25, 30, 32, 33):
         g = Game().foul(60, AWAY, 2).foul(60, AWAY, code).free_throw(60, HOME, 16)
         assert fouls(g.two_free_throws(60, HOME)) == 1, code
     assert fouls(Game().foul(60, AWAY, 2).foul(60, None, 1).two_free_throws(60, HOME)) == 1
@@ -364,7 +364,8 @@ def test_free_throws_with_no_foul_behind_them_are_counted() -> None:
     assert count(Game().two_free_throws(60, HOME)) == 1
     assert count(Game().foul(61, AWAY, 2).two_free_throws(60, HOME)) == 1
     assert count(Game().foul(60, HOME, 2).two_free_throws(60, HOME)) == 1
-    assert count(Game().foul(60, AWAY, 32).two_free_throws(60, HOME)) == 1
+    for code in (32, 33):
+        assert count(Game().foul(60, AWAY, code).two_free_throws(60, HOME)) == 1
     # Two trips after one foul both have it behind them.
     g = Game().foul(60, AWAY, 2).two_free_throws(60, HOME).two_free_throws(60, HOME)
     assert count(g) == 0
@@ -376,6 +377,29 @@ def test_free_throws_with_no_foul_behind_them_are_counted() -> None:
     g.two_free_throws(60, HOME, margin=9).two_free_throws(60, AWAY, margin=-9)
     assert count(g) == 0
     assert count(g.two_free_throws(60, HOME, margin=8).two_free_throws(0, AWAY, margin=-8)) == 2
+
+
+def test_trips_are_counted_by_the_code_of_the_foul_behind_them() -> None:
+    assert _sample(Game().event(60, TURNOVER, HOME)).trips_by_foul_code == {"none": 0}
+    g = Game()
+    for clock, code in ((100, 2), (90, 28), (80, 1), (70, 2), (60, 27), (50, 9)):
+        # 27 and 9 are codes that nobody expects there.
+        g.foul(clock, AWAY, code, margin=0).two_free_throws(clock, HOME)
+    g.foul(40, HOME, 33, margin=0).two_free_throws(40, AWAY)  # a technical is not behind a trip
+    g.foul(30, AWAY, 1, margin=0).foul(30, AWAY, 2).foul(30, AWAY, 33).two_free_throws(30, HOME)
+    g.two_free_throws(30, HOME)  # a second trip after the same foul
+    g.two_free_throws(20, HOME)  # no foul at all
+    # Only "1 of 2", late and within 8 points before the free throw.
+    g.foul(10, AWAY, 2, margin=0).free_throw(10, HOME, 10).free_throw(10, HOME, 13)
+    g.foul(130, AWAY, 2, margin=0).two_free_throws(130, HOME)
+    g.foul(9, AWAY, 2, margin=0).two_free_throws(9, HOME, margin=9)
+    g.foul(8, AWAY, 3, margin=20).two_free_throws(8, HOME, margin=8)
+    sample = _sample(g, _fouled(60, HOME, 2, Game(GAME_2)))
+    trips = {"1": 1, "2": 5, "3": 1, "9": 1, "27": 1, "28": 1, "none": 2}
+    assert sample.trips_by_foul_code == trips
+    assert list(sample.trips_by_foul_code) == list(trips)  # by code, "none" last
+    assert sum(trips.values()) == sample.dropped_out_of["free_throws_without_foul"]
+    assert trips["none"] == sample.dropped["free_throws_without_foul"]
 
 
 def test_shooting_foul_uses_the_score_before_the_foul() -> None:
@@ -714,7 +738,43 @@ def test_every_count_is_present_and_whole() -> None:
         "games_without_possessions": 1,
         "games_without_winner": 0,
     }
-    assert all(type(n) is int for n in sample.dropped.values())
+    assert list(sample.dropped_out_of) == list(sample.dropped)
+    of_games = {"games_without_possessions": 1, "games_without_winner": 1}
+    assert sample.dropped_out_of == dict.fromkeys(sample.dropped, 0) | of_games
+    for counts in (sample.dropped, sample.dropped_out_of, sample.trips_by_foul_code):
+        assert all(type(n) is int for n in counts.values())
+
+
+def test_each_dropped_count_has_what_it_is_out_of() -> None:
+    g = Game().shot(100, HOME, 2, margin=0).rebound(99, AWAY).shot(90, HOME, 3, margin=0)
+    g.shot(80, HOME, 3, margin=0, feet=40.0)  # in no rate, so its miss needs no rebound
+    g.shot(70, HOME, 2, made=True, margin=12)
+    g.two_free_throws(60, HOME, margin=0).free_throw(50, HOME, 16)
+    g.free_throw(45, HOME, 12, made=False, margin=0).rebound(0, HOME)
+    g.shot(130, HOME, 2, made=True, margin=0).shot(60, HOME, 2, made=True, period=3)
+    for start, margin in ((130, 0), (100, 0), (90, 12), (0, 0)):
+        g.possession(HOME, start, max(start - 10, 0), margin, records=2)
+    other = Game(GAME_2).event(60, TURNOVER, HOME)
+    sample = _sample(g, other)
+    assert sample.dropped_out_of == {
+        "events_without_shot": 3,  # field goals within 8 points
+        "shots_without_event": 4,  # field goals at any margin
+        "misses_without_rebound": 3,  # at 100, 90 and 45 s
+        "rebounds_at_zero": 3,
+        "free_throws_without_foul": 1,
+        "attempts_without_team": 7,  # four field goals and three free throws of a trip
+        "makes_with_wrong_score": 4,  # one field goal and three free throws, one technical
+        "possessions_with_two_records": 2,
+        "games_without_possessions": 2,
+        "games_without_winner": 2,
+    }
+    assert sample.dropped["misses_without_rebound"] == sample.dropped["rebounds_at_zero"] == 1
+    # A shot without a place and an attempt without a team stay in the number counted from.
+    g.shots[0]["distance_ft"] = None
+    g.events[0]["team"] = None
+    changed = _sample(g, other)
+    assert changed.dropped["attempts_without_team"] == 1
+    assert changed.dropped_out_of["attempts_without_team"] == 7
 
 
 def test_array_types() -> None:
