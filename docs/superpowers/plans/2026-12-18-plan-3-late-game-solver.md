@@ -351,11 +351,11 @@ def test_training_share_prediction_needs_every_cell(): ...  # ValueError names a
 def solver_check_figure(test: CellTest) -> Figure
     # three panels, one per time bin: x margin -8 to 8; a line for the solver, dots with 95% binomial bars for games
 def comeback_gain_figure(deficit: ArrayLike, gains: Mapping[int, CurveBand], *, also: Mapping[int, ArrayLike] | None = None) -> Figure
-    # x deficit 1 to 12, y change in win chance in points, one curve with its interval per seconds left; `also` draws the any-defense case dashed
+    # x deficit 1 to 12, y change in win chance in percentage points, one curve with its interval per seconds left; `also` draws the any-defense case dashed
 ```
 
 - [ ] **Step 1:** Read the `dataviz` guidance in the module's existing figures and reuse `_style`, `_new_figure`, the palette and the label placement.
-- [ ] **Step 2:** Write failing tests in the style of the file: axis labels carry units ("offense's lead at the start of the possession (points)", "win chance (%)", "change in win chance (points)"); panel titles read "1 to 24 s left", "25 to 60 s left", "61 to 120 s left"; an empty cell draws no dot; a curve outside its band raises; no label overlaps another at 1x and 2x size; every series has a legend entry or a direct label.
+- [ ] **Step 2:** Write failing tests in the style of the file: axis labels carry units ("offense's lead at the start of the possession (points)", "win chance (%)", "change in win chance (percentage points)"); panel titles read "1 to 24 s left", "25 to 60 s left", "61 to 120 s left"; an empty cell draws no dot; a curve outside its band raises; no label overlaps another at 1x and 2x size; every series has a legend entry or a direct label.
 - [ ] **Step 3:** Implement, render both with made-up numbers, and look at the images before committing.
 - [ ] **Step 4:** All checks on both Pythons. Commit: `Draw the real-game check and the comeback gains`.
 
