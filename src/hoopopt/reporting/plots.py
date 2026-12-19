@@ -922,8 +922,15 @@ def accuracy_margin_figure(
 _MARGINS = np.arange(-8, 9)  # the offense's lead in points, one cell each
 _Z_95 = 1.959963984540054  # 97.5th percentile of the standard normal distribution
 _DOT_PT = 5.0
-_HOLLOW_PT = 3.5
-_GAIN_STYLES = (("blue", "o"), ("vermillion", "s"), ("green", "^"), ("muted", "D"))
+# Color, marker, and the marker's size in points on the solid and on the dashed curve. Blue, green
+# and vermillion are close in grayscale, where the shapes tell them apart. An X closes up into a
+# square when it is small.
+_GAIN_STYLES = (
+    ("blue", "o", _DOT_PT, 3.5),
+    ("vermillion", "s", _DOT_PT, 3.5),
+    ("green", "^", _DOT_PT, 3.5),
+    ("ink", "X", 8.0, 8.0),
+)
 
 
 def _wilson_interval(
@@ -1098,13 +1105,14 @@ def comeback_gain_figure(
     strips = [_Strip(ends, np.zeros(2), np.zeros(2), radius=0.5)]
     labels: list[_Label] = []
     lines: dict[int, list[_Strip]] = {}  # what each key draws, besides its band
-    for (seconds, curve), (color_name, marker) in zip(gains.items(), _GAIN_STYLES, strict=False):
+    for (seconds, curve), style in zip(gains.items(), _GAIN_STYLES, strict=False):
+        color_name, marker, solid_pt, hollow_pt = style
         color = PALETTE[color_name]
         label, (band, line) = _draw_curve(ax, x, replace(curve, label=f"{seconds} s left"), color)
         label.handle.set(
-            marker=marker, markersize=_DOT_PT, markeredgecolor="white", markeredgewidth=0.6
+            marker=marker, markersize=solid_pt, markeredgecolor="white", markeredgewidth=0.6
         )
-        line = replace(line, radius=_DOT_PT / 2 + 0.3)
+        line = replace(line, radius=solid_pt / 2 + 0.3)
         # Name each curve near its largest change, where it tends to be apart from the others.
         largest = x[np.argmax(np.abs(line.low))]
         start = float((largest - x[0]) / (x[-1] - x[0]))
@@ -1120,11 +1128,11 @@ def comeback_gain_figure(
                 linewidth=1.2,
                 linestyle="--",
                 marker=marker,
-                markersize=_HOLLOW_PT,
+                markersize=hollow_pt,
                 markerfacecolor="white",
                 markeredgewidth=0.9,
             )
-            lines[seconds].append(_Strip(x, y, y, radius=_HOLLOW_PT / 2 + 0.45))
+            lines[seconds].append(_Strip(x, y, y, radius=hollow_pt / 2 + 0.45))
             strips.append(lines[seconds][-1])
     labels = [
         replace(label, rivals=tuple(s for other in lines if other != seconds for s in lines[other]))
@@ -1138,8 +1146,9 @@ def comeback_gain_figure(
     ax.set_ylim(low - pad, high + pad)
     ax.yaxis.set_major_locator(MaxNLocator(nbins=7, steps=[1, 2, 5, 10]))
     ax.yaxis.set_major_formatter(_signed)
+    # In a color that no curve has, since it stands for the dashes of all of them.
     fouls = Line2D(
-        [], [], color=PALETTE["ink"], linewidth=1.4, linestyle="--", label="any defense may foul"
+        [], [], color=PALETTE["muted"], linewidth=1.4, linestyle="--", label="any defense may foul"
     )
     _draw_labels(ax, labels, strips, [fouls] if dashed else [])
     return fig

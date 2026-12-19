@@ -5,6 +5,7 @@ matplotlib.use("Agg")
 import io
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import replace
+from itertools import combinations
 from typing import Any
 
 import matplotlib.pyplot as plt
@@ -1224,6 +1225,33 @@ def test_gains_are_drawn_in_percentage_points_with_a_dot_at_each_deficit() -> No
     assert ticks == [str(d) for d in DEFICIT]
 
 
+LUMINANCE_FLOOR = 0.1  # two grays closer than this look alike; black is 0 and white is 1
+SIMILAR_SHAPES = [set("sDd"), set("^v<>"), set("ohH8p"), set("XP*x+")]
+
+
+def _luminance(color: str) -> float:
+    """What is left of a color in grayscale, from 0 to 1 (Rec. 601)."""
+    r, g, b = to_rgba(color)[:3]
+    return float(0.299 * r + 0.587 * g + 0.114 * b)
+
+
+def test_gain_curves_can_be_told_apart_in_grayscale() -> None:
+    fig = GAIN_CASES["four-curves"]()
+    styles = [(color, str(ln.get_marker())) for color, ln in _solid_curves(fig).items()]
+    assert len(styles) == 4
+    for i, j in combinations(range(4), 2):
+        (color, marker), (other_color, other_marker) = styles[i], styles[j]
+        assert marker != other_marker
+        close = abs(_luminance(color) - _luminance(other_color)) < LUMINANCE_FLOOR
+        similar = any({marker, other_marker} <= shapes for shapes in SIMILAR_SHAPES)
+        assert not (close and similar), (styles[i], styles[j])
+        if j == 3:  # the fourth curve has both cues to itself
+            assert not close and not similar, (styles[i], styles[j])
+    # A shape with notches closes up into a blob when it is small, hollow ones first.
+    notched = [ln for ln in fig.axes[0].get_lines() if str(ln.get_marker()) in "XP*"]
+    assert all(ln.get_markersize() >= 8 for ln in notched)
+
+
 def test_gain_bands_cover_low_to_high_in_the_order_of_the_keys() -> None:
     for gains in (ORDINARY, dict(reversed(ORDINARY.items()))):
         fig = comeback_gain_figure(DEFICIT, gains)
@@ -1324,7 +1352,7 @@ def test_dashes_have_one_legend_entry(case: str) -> None:
         handle = legend.legend_handles[names.index(ANY_FOUL)]
         assert isinstance(handle, Line2D) and handle.get_linestyle() == "--"
         # It stands for the dashes of every color, so it has none of their colors.
-        assert handle.get_color() not in {ln.get_color() for ln in fig.axes[0].get_lines()}
+        assert handle.get_color() not in _solid_curves(fig)
     # Each curve is named exactly once, beside it or in the legend.
     seconds = [t.get_text() for t in _plot_texts(fig.axes[0]) if t.get_text().endswith(" s left")]
     assert len(seconds) == len(set(seconds)) == len(_solid_curves(fig))
