@@ -4,8 +4,8 @@ hoopopt studies basketball scoring rules with public NBA shot data. The question
 if the court had a four-point line, how far out could it go, and what would five- and
 six-point shots do to the end of a close game?
 
-Status: pre-release (0.1.0.dev0). The shot-data half and the line calibration work today. The
-late-game solver is written and has not been run on real games yet. The API will change.
+Status: pre-release (0.1.0.dev0). The shot data, the line calibration and the late-game solver work
+today. The API will change.
 
 ## What the data says so far
 
@@ -26,6 +26,15 @@ fraction, so a recorded 3 s can be anything from 3.0 to 3.9 s.
   place of 90%, 18.8% of draws do have such a line. The fit uses 2020-21 to 2023-24. The
   [write-up](experiments/multi_point/results/part2-calibration.md) has the margins, the checks
   and the limits.
+- In the late-game solver, a four-point line at 33 ft raises the win chance of a team that has just
+  gained the ball, trailing by 4 with 24 s left, by 4.62 percentage points (95% interval 3.71 to
+  5.93), from 4.23% to 8.84%. If a leading team may also foul on purpose, the change is 3.52 (2.81
+  to 4.42). If the new look is worth three, it is 0.54 (0.23 to 0.95). The make rate of the four is
+  modeled.
+- The solver passed its test against the games of 2024-25. That is a low bar, since the win
+  shares of the four earlier seasons pass it too, and it covers today's rules only. The
+  [write-up](experiments/multi_point/results/part2-solver.md) has the gaps, the other deficits and
+  the limits.
 
 ## What works today
 
@@ -43,11 +52,12 @@ fraction, so a recorded 3 s can be anything from 3.0 to 3.9 s.
   not support a rate that far out.
 - Shooter concentration, grouped by player ID.
 - A solver for the last 120 s of a close game, which gives exact win chances under any set of
-  scoring lines, and simulated games to check it. Both have run on made-up rates and games only.
+  scoring lines, and simulated games to check it. The experiment gives it late-game rates from
+  2020-21 to 2023-24.
 - A synthetic shot generator with a known make-rate curve, for testing without real data.
 - Seven matplotlib figures.
 
-Planned for 0.1: the first run of the late-game solver on real games.
+Planned for 0.1: a command-line tool.
 
 ## Install
 
@@ -104,8 +114,9 @@ then draws the post's three figures into `runs/part1`. `part2_calibration.py` re
 four-point line with 1,000 bootstrap draws, compares every result with `part2_numbers.json`,
 and draws two figures into `runs/part2`. It takes about 10 minutes on a laptop.
 `experiments/multi_point/results/part2-calibration.md` reports what it gave.
-`part2_solver.py` solves the last 120 s with and without the deep lines, and until its first run on
-real games has written `part2_solver_numbers.json` it stops with a message that says so.
+`part2_solver.py` solves the last 120 s with and without the deep lines, compares every result with
+`part2_solver_numbers.json`, and draws two more figures into `runs/part2`. It takes about a minute.
+`experiments/multi_point/results/part2-solver.md` reports what it gave.
 
 ## Limitations
 

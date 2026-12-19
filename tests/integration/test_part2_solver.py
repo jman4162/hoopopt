@@ -1,7 +1,7 @@
 """The late-game solver script on made-up seasons: its rates, its results and its stops.
 
 ``late_game_files`` writes the seasons, so the true rates are known and the tests run the script
-from the raw files to the figures. No real file is read.
+from the raw files to the figures. Only the test marked ``data`` reads the real files.
 """
 
 from __future__ import annotations
@@ -48,6 +48,7 @@ from hoopopt.simulation.rates import ClosePossessions, LateRates  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EXPERIMENT_DIR = REPO_ROOT / "experiments" / "multi_point"
+RAW_DIR = REPO_ROOT / "data" / "raw"
 SCRIPT = EXPERIMENT_DIR / "part2_solver.py"
 PREREGISTRATION = "experiments/multi_point/preregistration.md"
 PLAN = "docs/superpowers/plans/2026-12-18-plan-3-late-game-solver.md"
@@ -2185,3 +2186,19 @@ def test_figures_show_the_numbers(run: str, request: pytest.FixtureRequest) -> N
             gain.given["also"][seconds],
             [row["any"]["change_pct_points"] for row in table[str(seconds)].values()],
         )
+
+
+# --- real data ------------------------------------------------------------------------------
+
+
+@pytest.mark.data
+def test_pinned_numbers_match_the_late_game_data(
+    solver: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The whole run on the real files, intervals included. It takes about a minute."""
+    if not all((RAW_DIR / "shufinskiy" / f.filename).is_file() for f in solver.PINS):
+        pytest.skip("missing raw files")
+    solver.main(["--raw-dir", str(RAW_DIR), "--out-dir", str(tmp_path)])
+    printed = capsys.readouterr().out
+    assert "compared values match part2_solver_numbers.json" in printed
+    assert "skipped the pinned intervals" not in printed
