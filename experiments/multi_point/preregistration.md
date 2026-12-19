@@ -408,3 +408,25 @@ of all five seasons and counts of rows, games and possessions. No line above cha
   clock without end.
 - The builder's readings of smaller points, such as the event codes, are in
   `docs/superpowers/plans/2026-12-18-plan-3-late-game-solver.md`.
+
+### What made-up games showed (added 2026-12-18)
+
+Still before any late-game make, point or winner was tabulated. The finished script ran on made-up
+seasons whose true answers are known, and a second set of code recomputed its numbers. No rule
+changes. These points say how to read the real result.
+
+- **The method runs slightly low.** On 12 made-up data sets of the real size, whose teams follow the
+  solver's rules exactly, the change from A to B came out at 4.17 points on average against a true
+  4.53, with a standard error of 0.10. The 95% interval held the true value in 10 of the 12.
+- **Two causes are known, and both work against the four.** A shot in the last second of the shot
+  clock counts in p2, p3 or p3_must if more than 3 s are left, and the solver then gives that second
+  the end rates as well. On those games this alone lowers the change from 4.52 to 4.34. Also, late
+  threes are among the shots the calibration was fit to, and they are then moved to late-game
+  accuracy a second time. How large either effect is on real data is not known.
+- **k can include time the defense spends deciding.** In the made-up games 39% of fouls came later
+  than the true 3 s, though the median stayed at 3.
+- **The test against real games has no bias of its own** when teams play as the solver assumes: over
+  750,000 such games the average gap was 0.07 points. Teams that hold the ball for the last shot
+  break that. They make the solver's win chance about 6 points too high for a tied team with 1 to
+  24 s left and 7 points too high for a team trailing by 1. Real teams do hold, so gaps of that kind
+  would point to the solver's rules and not to an error in the code.
