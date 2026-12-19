@@ -36,7 +36,7 @@ These settle what the text leaves to the builder. None changes a rule.
 2. **Home team** is the team whose player events carry `HOMEDESCRIPTION`. A team rebound or team turnover has no `PLAYER1_TEAM_ID`; its team is `PLAYER1_ID`.
 3. **Shot type and place** come from `shotdetail` (official points, coordinates), matched on game and `GAME_EVENT_ID` = `EVENTNUM`. Unmatched shots are dropped and counted. Every three counted in p3, p3_must, p3_end and r3 is inside 34 ft.
 4. **Free-throw codes:** 10 is "1 of 1", 11 "1 of 2", 12 "2 of 2", 13 to 15 "of 3". `ft` uses codes 10 to 15. The last free throw of a trip is code 10, 12 or 15. Codes 16 and up are technical, flagrant or clear-path and are left out.
-5. **The foul behind a "1 of 2"** is the nearest earlier foul row (type 6) by the other team at the same clock, skipping every technical code (11, 12, 13, 16, 17, 18, 19, 25, 30 and 32). Shooting foul: code 2. Intentional foul: codes 1 and 28.
+5. **The foul behind a "1 of 2"** is the nearest earlier foul row (type 6) by the other team at the same clock, skipping every technical code (11, 12, 13, 16, 17, 18, 19, 25, 30, 32 and 33). Shooting foul: code 2. Intentional foul: codes 1 and 28.
 6. **A miss's rebound** is the next type 4 row in the same game and period, if it comes before the next row of type 1, 2 or 3 and its clock is above 0 s.
 7. **Margins** are from the side of the team taking the action (the fouled team for `s2`). "Within 8" and "trailing by 3 or more" use the score before the event.
 8. **h** is the turnovers of close late possessions, leaving out shot-clock violations, over the total of start minus end seconds, both from `pbpstats`.
@@ -417,7 +417,7 @@ A reviewer then recomputes the script's numbers on made-up files with separate c
 - Modify: `README.md`, `tests/integration/test_part2_solver.py` (the `data`-marked test that reruns and compares)
 
 - [ ] **Step 1:** The controller confirms that Amendment 2 is on public main and that the script's commit is on a public branch with CI green. Record both times in the ledger.
-- [ ] **Step 2:** Run `uv run python experiments/multi_point/part2_solver.py --update-numbers`, then run it again without the flag. Expected: the second run matches every value.
+- [ ] **Step 2:** Run `uv run python experiments/multi_point/part2_solver.py --update-numbers` once. Commit and push `part2_solver_numbers.json` at once, before the rerun and before any writing, so that the first result is on record. Then run it again without the flag. Expected: the second run matches every value. Any later code change that moves a number is listed as a deviation, with the old number.
 - [ ] **Step 3:** If a check in steps 1 to 6 of the run fails, stop and report. Do not change a rule, a rate definition or a threshold.
 - [ ] **Step 4:** Write `part2-solver.md`: the main result with its interval and the any-defense result in the same paragraph; whether the real-game test passed and what a pass can show; the rates and what each is based on; the one-more-look share; the range over 25 pairs; limits; deviations (none, or each one). Every number comes from the JSON. If the test failed, report only differences between rule sets.
 - [ ] **Step 5:** Add a short README section and the rerun command. Look at both figures.

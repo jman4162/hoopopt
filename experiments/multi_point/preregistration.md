@@ -406,6 +406,10 @@ of all five seasons and counts of rows, games and possessions. No line above cha
   Nobody has looked for one.
 - **k is at least 1 s.** A foul that took no time would let the two teams trade fouls on a stopped
   clock without end.
+- **Foul codes.** On first-quarter rows of all five seasons, every shooting foul has code 2. The
+  block-foul codes 27 and 29 never occur. Code 33, a bench technical, occurs twice, both in 2024-25,
+  and is skipped like the other technical fouls. The script lists the late "1 of 2" trips by the
+  code of the foul behind them, so that a code nobody expected would show.
 - The builder's readings of smaller points, such as the event codes, are in
   `docs/superpowers/plans/2026-12-18-plan-3-late-game-solver.md`.
 
@@ -420,11 +424,29 @@ changes. These points say how to read the real result.
   4.53, with a standard error of 0.10. The 95% interval held the true value in 10 of the 12.
 - **Two causes are known, and both work against the four.** A shot in the last second of the shot
   clock counts in p2, p3 or p3_must if more than 3 s are left, and the solver then gives that second
-  the end rates as well. On those games this alone lowers the change from 4.52 to 4.34. Also, late
-  threes are among the shots the calibration was fit to, and they are then moved to late-game
-  accuracy a second time. How large either effect is on real data is not known.
-- **k can include time the defense spends deciding.** In the made-up games 39% of fouls came later
-  than the true 3 s, though the median stayed at 3.
+  the end rates as well. In a separate set of 750,000 such games this alone lowered the change from
+  4.52 to 4.34. Also, late threes are among the shots the calibration was fit to, and they are then
+  moved to late-game accuracy a second time. In the real fit, 4.6% of the threes (14,700 of 321,967)
+  and 9.7% of those from 32 to 34 ft (89 of 915) came in the last 120 s of the fourth quarter. In
+  the made-up sets a third of the 32 to 34 ft shots did, so this effect should be smaller on real
+  data.
+- **The any-defense result depends on k.** k is measured on trailing defenses and then used for
+  every defense, and it can include time the defense spends deciding. In the made-up games 39% of
+  fouls came later than the true 3 s, though the median stayed at 3. With the prototype's made-up
+  rates, trailing by 4 with 24 s left, the change from A to B is, in points:
+
+  | k (s) | Only a trailing defense may foul | Any defense may foul |
+  |---|---|---|
+  | 1 | 4.7 | 4.3 |
+  | 3 | 4.6 | 3.6 |
+  | 5 | 4.5 | 3.3 |
+  | 8 | 4.5 | 2.6 |
+  | 10 | 4.7 | 1.9 |
+
+  The main result hardly moves. If k comes out long because defenses wait before they foul, the
+  any-defense change is too small, by about a point at k = 8 and more beyond that.
+- **The test against real games covers today's rules only.** No game has been played under rule set
+  B, so nothing here tests the solver's answer with a four-point line.
 - **The test against real games has no bias of its own** when teams play as the solver assumes: over
   750,000 such games the average gap was 0.07 points. Teams that hold the ball for the last shot
   break that. They make the solver's win chance about 6 points too high for a tied team with 1 to
