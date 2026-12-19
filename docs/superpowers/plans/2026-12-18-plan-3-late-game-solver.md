@@ -44,7 +44,7 @@ These settle what the text leaves to the builder. None changes a rule.
 10. **Resampling weights** are whole counts per game. `k` is the median of the waits repeated by their counts, then rounded with halves up, and at least 1.
 11. **"More than k seconds left"** holds for both foul rules, "trailing" and "any".
 12. **A shot's rate group** at second t: end (t ≤ 3, or the last second of the shot clock), else p3_must (a three or deeper, trailing by 3 or more, t ≤ 24), else regular.
-13. **The kind a possession ends in** is its last shot's points (a shooting foul on a two counts as two), or foul, turnover or none, up to the change of possession or the end of the game.
+13. **The kind a possession ends in** is set by its last event before the change of possession or the end of the game: a shot's points (a shooting foul on a two counts as two), a foul, or a turnover. A possession with none of these is "none". A missed shot that the offense rebounds and then loses counts as a turnover. The write-up says so.
 14. **The "worth three" run** keeps the four's look and make rate and scores it 3.
 15. **Interval draws** are the first 200 of the calibration's bootstrap, regenerated from its seed. Game weights are regenerated from the same generator and checked by refitting draw 0.
 
