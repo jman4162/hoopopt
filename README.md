@@ -104,6 +104,7 @@ uv run python experiments/multi_point/recon_check.py
 uv run python experiments/multi_point/part1_figures.py
 uv run python experiments/multi_point/part2_calibration.py
 uv run python experiments/multi_point/part2_solver.py
+uv run python experiments/multi_point/part2_export.py
 uv run pytest -m data
 ```
 
@@ -117,6 +118,9 @@ and draws two figures into `runs/part2`. It takes about 10 minutes on a laptop.
 `part2_solver.py` solves the last 120 s with and without the deep lines, compares every result with
 `part2_solver_numbers.json`, and draws two more figures into `runs/part2`. It takes about a minute.
 `experiments/multi_point/results/part2-solver.md` reports what it gave.
+`part2_export.py` needs no raw data: it solves the same rule sets from the numbers files, compares
+the win chances by seconds left, deficit and shot with `part2_explorer.json`, a compact table for a
+browser tool, and writes that file with `--update`.
 
 ## Limitations
 

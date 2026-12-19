@@ -102,7 +102,8 @@ the central rates:
 
 From the main result's state at the central rates, the first possession ends in a five 86.9% of the
 time and a turnover 13.1% under C, and in a five 51.0%, a six 39.7%, a turnover 9.2% and a four 0.1%
-under D. The numbers file has deficits 9 to 12 and the optimistic and pessimistic values.
+under D. The numbers file has deficits 9 to 12 and the optimistic and pessimistic values. It holds
+them as win chances, so a change is the value minus A.
 
 ## Rates
 
