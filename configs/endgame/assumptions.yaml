@@ -1,0 +1,33 @@
+# Values of the late-game solver that no data supports. part2_solver.py reads every key and stops
+# on an unknown or missing one. The multiples set its runs. It compares the other three entries
+# with what the package does and stops if they differ.
+
+deep_look_multiple_of_a3:
+  assumption: true
+  value: 1
+  low: 0.5
+  high: 2
+  note: >-
+    Looks per second at each deep zone, as a multiple of a3, the tuned look rate of a three. No
+    NBA game has had a line past the three. The low and high values are separate runs.
+
+last_shot_clock_second_rates:
+  assumption: true
+  value: end_of_game
+  note: >-
+    Make rates in the last second of the shot clock. The files do not record the shot clock, so
+    the rates measured at a recorded clock of 3 s or less in the game stand in.
+
+tie_at_zero_win_chance:
+  assumption: true
+  value: 0.5
+  note: A tie after 120 s is worth half a win. Overtime is not modeled.
+
+what_if_exponents:
+  assumption: true
+  optimistic: 1
+  central: 2
+  pessimistic: 4
+  note: >-
+    Past 33.5 ft a make rate falls with distance to this power. They set the rates behind the
+    five-point line at 36 ft and the six-point line at 40 ft.
