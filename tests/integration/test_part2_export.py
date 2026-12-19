@@ -1,6 +1,7 @@
 """The table behind the comeback explorer: its values, its shape and its stops.
 
-The script reads two numbers files and no raw data, so these tests run everywhere.
+The script reads two numbers files and no raw data, so these tests need no downloads. They are
+skipped without polars and matplotlib, which part2_solver.py imports.
 """
 
 from __future__ import annotations
@@ -106,6 +107,28 @@ def test_the_pinned_file_equals_a_fresh_run(
         export.main([])
     export.main(["--update"])
     assert (tmp_path / "explorer.json").read_bytes() == EXPLORER.read_bytes()
+
+
+@pytest.mark.parametrize("flags", [[], ["--update"]])
+@pytest.mark.parametrize(
+    ("constant", "name"),
+    [("NUMBERS", "part2_solver_numbers.json"), ("CALIBRATION_NUMBERS", "part2_numbers.json")],
+)
+def test_a_missing_numbers_file_stops_the_run_and_is_named(
+    export: ModuleType,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    constant: str,
+    name: str,
+    flags: list[str],
+) -> None:
+    assert getattr(export, constant).name == name
+    monkeypatch.setattr(export, constant, tmp_path / name)
+    if flags:
+        monkeypatch.setattr(export, "EXPLORER", tmp_path / "explorer.json")
+    with pytest.raises(SystemExit, match=f"^{name} does not exist"):
+        export.main(flags)
+    assert not list(tmp_path.iterdir())
 
 
 @pytest.mark.parametrize(
@@ -353,5 +376,9 @@ def test_the_file_says_its_units_and_what_came_after_the_run(table: dict[str, An
         "make rates of the five and the six are assumed",
         "computed after the solver's results were known",
         "not in the preregistered rules",
+        "cover 24, 60 and 120 s left",
+        "make_rate_pct, with 4 decimals",
+        "14 s on the shot clock after an offensive rebound",
+        "total is their sum before rounding",
     ):
         assert words in about

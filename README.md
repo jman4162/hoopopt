@@ -120,7 +120,8 @@ and draws two figures into `runs/part2`. It takes about 10 minutes on a laptop.
 `experiments/multi_point/results/part2-solver.md` reports what it gave.
 `part2_export.py` needs no raw data: it solves the same rule sets from the numbers files, compares
 the win chances by seconds left, deficit and shot with `part2_explorer.json`, a compact table for a
-browser tool, and writes that file with `--update`.
+browser tool, and writes that file with `--update`; part of the file was computed after the solver's
+results were known.
 
 ## Limitations
 

@@ -10,21 +10,23 @@ Writes part2_explorer.json, which has two parts:
   shot clock (24 s) and fouls on purpose by a trailing defense only: before it acts, if it waits and
   if it takes each shot.
 - "after_the_run" has results that were computed after the solver's results were known. They are not
-  in the preregistered rules. They are a four worth 100% and 90% of a three, the points of deficit
-  that the four is worth, win chances of a team that has the ball and is tied or ahead, and the win
-  chance of a three and of a four at the main state, split by make and rebound.
+  in the preregistered rules. Three cover 24, 60 and 120 s left: a four worth 100% and 90% of a
+  three, the points of deficit that the four is worth, and win chances of a team that has the ball
+  and is tied or ahead. "shot_breakdown" has the win chance of a three and of a four at the main
+  state, split by make and rebound. There the shot clock is 14 s after an offensive rebound.
 
-Units: the file has whole hundredths of a percentage point in "rule_sets" and percentage points with
-4 decimals in "after_the_run". The factors of "shot_breakdown" there are probabilities with 6
-decimals. Each value is rounded once, as the file's contents are put together. "_about" in the file
-says how each part is indexed.
+Units: the file has whole hundredths of a percentage point in "rule_sets". Values in "after_the_run"
+have 4 decimals: win chances in percentage points, make_rate_pct in percent and points of deficit in
+points on the scoreboard. Only the factors of "shot_breakdown" are probabilities, with 6 decimals.
+Each value is rounded once, as the file's contents are put together, so a total or a change is
+worked out before rounding. "_about" in the file says how each part is indexed.
 
-Checks: the win chances under A, B, C and D must match every row of the solver's table within 1e-5
-percentage points, and so must those under A when any defense may foul. The first that does not
-stops the script, which names the row. Each total of "shot_breakdown" must be the solver's value of
-that shot within 1e-9 as a probability. The result is then compared with part2_explorer.json, and
-the first value that differs stops the script. With --update it writes the file instead of
-comparing.
+Checks: all the files that it reads must exist. The win chances under A, B, C and D must match every
+row of the solver's table within 1e-5 percentage points, and so must those under A when any defense
+may foul. The first that does not stops the script, which names the row. Each total of
+"shot_breakdown" must be the solver's value of that shot within 1e-9 as a probability. The result is
+then compared with part2_explorer.json, and the first value that differs stops the script. With
+--update it writes the file instead of comparing.
 
 Run from the repo root:
 
@@ -101,18 +103,20 @@ ABOUT = (
     "takes that shot now. With 1 s left every shot is open and waiting loses, so wait is 0 there. "
     "after_the_run: these results were computed after the solver's results were known and are "
     "not in the preregistered rules. Keys that end in _pct_points are in percentage points with 4 "
-    "decimals, and a change is B minus A. four_worth_pct_of_three has runs in which the four of B "
-    "is worth 100% or 90% of the median shooter's average three. There make_rate_pct is the make "
+    "decimals, and a change is B minus A before rounding. The tables by seconds left cover 24, 60 "
+    "and 120 s left. four_worth_pct_of_three has runs in which the four of B is worth 100% or 90% "
+    "of the median shooter's average three. There make_rate_pct, with 4 decimals, is the make "
     "rate of the four in percent before the late-game moves, table is by seconds left and "
     "deficit, and main_state_any is 24 s left and trailing by 4 when any defense may foul. "
-    "points_of_deficit, by seconds left and deficit, is in points on the scoreboard: the deficit "
-    "minus the one at which A gives the win chance that B gives here, interpolated between whole "
-    "deficits. offense_ahead is by seconds left and the lead of the team with the ball, from 0 "
-    "for a tie. shot_breakdown splits the win chance of taking a shot now, 24 s left and trailing "
-    "by 4, for the three under A and the four under B. make_rate, after the late-game move, "
-    "rebound_rate, the share of misses that the offense rebounds, and the after_ values, the "
-    "team's win chances with 23 s left, are probabilities with 6 decimals. The from_ values are "
-    "the products, in percentage points with 4 decimals, and total is their sum."
+    "points_of_deficit, by seconds left and deficit, is in points on the scoreboard with 4 "
+    "decimals: the deficit minus the one at which A gives the win chance that B gives here, "
+    "interpolated between whole deficits. offense_ahead is by seconds left and the lead of the "
+    "team with the ball, from 0 for a tie. shot_breakdown splits the win chance of taking a shot "
+    "now, 24 s left and trailing by 4, for the three under A and the four under B. make_rate, "
+    "after the late-game move, rebound_rate, the share of misses that the offense rebounds, and "
+    "the after_ values, the team's win chances with 23 s left, are probabilities with 6 decimals. "
+    "The team has 14 s on the shot clock after an offensive rebound. The from_ values are the "
+    "products, in percentage points with 4 decimals, and total is their sum before rounding."
 )
 
 
@@ -322,6 +326,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="Export the late-game solver's win chances.")
     ap.add_argument("--update", action="store_true", help=f"write {EXPLORER.name}")
     args = ap.parse_args(argv)
+    for path in (NUMBERS, CALIBRATION_NUMBERS):
+        if not path.is_file():
+            raise SystemExit(f"{path.name} does not exist; it is kept in the repo with this script")
     if not args.update and not EXPLORER.is_file():
         raise SystemExit(f"{EXPLORER.name} does not exist; --update writes it")
 
