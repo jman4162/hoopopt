@@ -12,21 +12,25 @@ Writes part2_explorer.json, which has two parts:
 - "after_the_run" has results that were computed after the solver's results were known. They are not
   in the preregistered rules. Three cover 24, 60 and 120 s left: a four worth 100% and 90% of a
   three, the points of deficit that the four is worth, and win chances of a team that has the ball
-  and is tied or ahead. "shot_breakdown" has the win chance of a three and of a four at the main
+  and is tied or ahead. "seconds_four_is_best" counts the seconds in which taking the four beats the
+  other shots and waiting. "shot_breakdown" has the win chance of a three and of a four at the main
   state, split by make and rebound. There the shot clock is 14 s after an offensive rebound.
 
-Units: the file has whole hundredths of a percentage point in "rule_sets". Values in "after_the_run"
+Units: "rule_sets" has whole thousandths of a percentage point. Rounded to tenths, halves up, each
+value gives what the solver's exact value gives. The few that would not, because rounding to
+thousandths had lifted them onto a tie, are stored one thousandth lower. Values in "after_the_run"
 have 4 decimals: win chances in percentage points, make_rate_pct in percent and points of deficit in
-points on the scoreboard. Only the factors of "shot_breakdown" are probabilities, with 6 decimals.
-Each value is rounded once, as the file's contents are put together, so a total or a change is
-worked out before rounding. "_about" in the file says how each part is indexed.
+points on the scoreboard. Only the factors of "shot_breakdown" are probabilities, with 6 decimals,
+and the counts of seconds are whole. There a value is rounded once, as the file's contents are put
+together, so a total or a change is worked out before rounding. "_about" in the file says how each
+part is indexed.
 
 Checks: all the files that it reads must exist. The win chances under A, B, C and D must match every
 row of the solver's table within 1e-5 percentage points, and so must those under A when any defense
-may foul. The first that does not stops the script, which names the row. Each total of
-"shot_breakdown" must be the solver's value of that shot within 1e-9 as a probability. The result is
-then compared with part2_explorer.json, and the first value that differs stops the script. With
---update it writes the file instead of comparing.
+may foul. The first that does not stops the script, which names the row. Every value of "rule_sets"
+must round to the right tenth. Each total of "shot_breakdown" must be the solver's value of that
+shot within 1e-9 as a probability. The result is then compared with part2_explorer.json, and the
+first value that differs stops the script. With --update it writes the file instead of comparing.
 
 Run from the repo root:
 
@@ -85,6 +89,8 @@ FOUR_WORTH_PCT = (100, 90)  # value of the four, as a percentage of the calibrat
 GAINED_AT = range(1, 10)  # deficits for points_of_deficit
 TODAY_AT = range(14)  # whole deficits between which today's win chances are interpolated
 LEADS = range(9)
+BEST_AT_S = np.arange(4, 121)  # every second before the end rates apply
+BEST_MARGINS = range(-8, 9)  # of the team with the ball
 BREAKDOWN_TOL = 1e-9  # probability
 
 ABOUT = (
@@ -94,9 +100,13 @@ ABOUT = (
     "except in main_state_any. A is today's rules, B adds a four at 33 ft, C adds a five at 36 ft "
     "to B, and D adds a six at 40 ft to C. The make rates of the five and the six are assumed, at "
     "an optimistic, a central and a pessimistic level. "
-    "rule_sets: the team with the ball trails. Values are whole numbers in hundredths of a "
-    "percentage point, each rounded once. win and wait are indexed [seconds][deficit] and shot is "
-    "indexed [shot][seconds][deficit], in the order of seconds (left in the game), deficits "
+    "rule_sets: the team with the ball trails. Values are whole numbers in thousandths of a "
+    "percentage point. Rounded to one decimal of a percentage point, halves up, each gives what "
+    "the solver's exact value gives. For that, values that rounding to thousandths had lifted onto "
+    "a tie, such as 8.3499 to 8.350, are stored one thousandth lower. Round the whole numbers, "
+    "because a tie can turn into slightly less when it is divided. "
+    "win and wait are indexed [seconds][deficit] and shot is indexed [shot][seconds][deficit], "
+    "in the order of seconds (left in the game), deficits "
     "(points behind) and shots (what a make is worth). win is the chance at the start of the "
     "second, before it is known whether the team loses the ball or gets a look. wait is the "
     "chance if it keeps the ball for this second without shooting, and shot the chance if it "
@@ -111,12 +121,17 @@ ABOUT = (
     "points_of_deficit, by seconds left and deficit, is in points on the scoreboard with 4 "
     "decimals: the deficit minus the one at which A gives the win chance that B gives here, "
     "interpolated between whole deficits. offense_ahead is by seconds left and the lead of the "
-    "team with the ball, from 0 for a tie. shot_breakdown splits the win chance of taking a shot "
-    "now, 24 s left and trailing by 4, for the three under A and the four under B. make_rate, "
-    "after the late-game move, rebound_rate, the share of misses that the offense rebounds, and "
-    "the after_ values, the team's win chances with 23 s left, are probabilities with 6 decimals. "
-    "The team has 14 s on the shot clock after an offensive rebound. The from_ values are the "
-    "products, in percentage points with 4 decimals, and total is their sum before rounding."
+    "team with the ball, from 0 for a tie. "
+    "seconds_four_is_best is by the margin of the team with the ball under B, from -8 (behind) to "
+    "8 (ahead). It counts the seconds from 4 to 120 s left, 117 in all, in which taking the four "
+    "now gives a higher win chance than the two, the three and waiting: the four is the best "
+    "choice if every shot is open. It leaves out that a trailing defense may foul first. "
+    "shot_breakdown splits the win chance of taking a shot now, 24 s left and trailing by 4, for "
+    "the three under A and the four under B. make_rate, after the late-game move, rebound_rate, "
+    "the share of misses that the offense rebounds, and the after_ values, the team's win chances "
+    "with 23 s left, are probabilities with 6 decimals. The team has 14 s on the shot clock after "
+    "an offensive rebound. The from_ values are the products, in percentage points with 4 "
+    "decimals, and total is their sum before rounding."
 )
 
 
@@ -170,26 +185,51 @@ def check_table(win: NDArray[np.float64], table: Numbers, foul: str, name: str) 
                 )
 
 
-def rule_sets(x: Inputs, table: Numbers) -> list[Numbers]:
-    """Every rule set's win chances in whole hundredths of a percentage point.
+def thousandths(chance: NDArray[np.float64]) -> NDArray[np.int64]:
+    """Probabilities as whole thousandths of a percentage point, to be rounded again to tenths.
 
-    Exits if one differs from the solver's ``table``.
+    Rounding can lift a value onto a tie, such as 8.3499 to 8.350, which then rounds up to 8.4. Such
+    a value is stored one thousandth lower.
     """
+    stored = np.rint(100_000 * chance).astype(np.int64)
+    return stored + np.sign(_exact_tenths(chance) - _stored_tenths(stored))
 
-    def hundredths(chance: NDArray[np.float64]) -> Any:
-        return np.rint(10_000 * chance).astype(int).tolist()
 
+def _exact_tenths(chance: NDArray[np.float64]) -> NDArray[np.int64]:
+    """Probabilities in tenths of a percentage point, halves up."""
+    return np.floor(1000 * chance + 0.5).astype(np.int64)
+
+
+def _stored_tenths(stored: NDArray[np.int64]) -> NDArray[np.int64]:
+    """The same from whole thousandths."""
+    return (stored + 50) // 100
+
+
+def check_tenths(stored: NDArray[np.int64], chance: NDArray[np.float64], label: str) -> None:
+    """Exit unless each stored value rounds to the same tenth of a point as the exact one."""
+    wrong = int(np.sum(_stored_tenths(stored) != _exact_tenths(chance)))
+    if wrong:
+        raise SystemExit(
+            f"CHECK FAILED  {label}: {wrong} values do not round to the tenth of a percentage "
+            "point that the exact ones do"
+        )
+
+
+def rule_sets(x: Inputs, table: Numbers) -> list[Numbers]:
+    """Every rule set's win chances in whole thousandths of a percentage point.
+
+    Exits if one differs from the solver's ``table`` or rounds to another tenth than the exact one.
+    """
     rows = []
     for name, shots_on_offer in runs(x).items():
         values = grids(solve(x.rates, shots_on_offer, foul=MAIN_RULE))
         check_table(values["win"], table, MAIN_RULE, name)
-        rows.append(
-            {
-                "id": name,
-                "shots": [zone.points for zone in shots_on_offer],
-                **{key: hundredths(chance) for key, chance in values.items()},
-            }
-        )
+        row: Numbers = {"id": name, "shots": [zone.points for zone in shots_on_offer]}
+        for key, chance in values.items():
+            stored = thousandths(chance)
+            check_tenths(stored, chance, f"rule_sets/{name}/{key}")
+            row[key] = stored.tolist()
+        rows.append(row)
     return rows
 
 
@@ -220,6 +260,21 @@ def points_of_deficit(both: tuple[Solution, Solution], seconds: int) -> Numbers:
         return float(np.interp(-chance, today, TODAY_AT, left=math.nan, right=math.nan))
 
     return {deficit: deficit - same_as(points_at(b, seconds, deficit)) for deficit in GAINED_AT}
+
+
+def seconds_four_is_best(b: Solution) -> Numbers:
+    """By margin under B, the seconds of ``BEST_AT_S`` in which the four beats all other choices.
+
+    The others are the two, the three and waiting with a full shot clock. Every shot counts as open.
+    """
+
+    def count(margin: int) -> int:
+        at = margin + MARGIN_CAP
+        two, three, four = b.shot_value[BEST_AT_S, 0, :, at].T
+        wait = b.wait_value[BEST_AT_S, SHOT_CLOCK, at]
+        return int(np.sum((four > two) & (four > three) & (four > wait)))
+
+    return {margin: count(margin) for margin in BEST_MARGINS}
 
 
 def shot_breakdown(solution: Solution, points: int) -> Numbers:
@@ -270,6 +325,7 @@ def after_the_run(x: Inputs, three: float) -> Numbers:
         "offense_ahead": {
             t: {lead: with_and_without(both, t, -lead) for lead in LEADS} for t in TABLE_S
         },
+        "seconds_four_is_best": seconds_four_is_best(b),
     }
     return {
         **four_decimals(results),

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import math
 import sys
 from collections.abc import Iterator
 from dataclasses import replace
@@ -208,12 +209,12 @@ def test_order_and_lengths(table: dict[str, Any]) -> None:
         assert len(rule_set["shot"]) == len(rule_set["shots"])
         for grid in (rule_set["win"], rule_set["wait"], *rule_set["shot"]):
             assert [len(row) for row in grid] == [len(DEFICITS)] * len(SECONDS)
-            assert all(type(v) is int and 0 <= v <= 10_000 for row in grid for v in row)
+            assert all(type(v) is int and 0 <= v <= 100_000 for row in grid for v in row)
 
 
 def test_the_file_is_compact_and_has_one_rule_set_per_line() -> None:
     text = EXPLORER.read_text()
-    assert len(text.encode()) < 150_000
+    assert len(text.encode()) < 175_000
     lines = [line for line in text.splitlines() if '"id":' in line]
     assert [json.loads(line.rstrip(","))["id"] for line in lines] == IDS
 
@@ -225,10 +226,10 @@ def test_a_last_shot_by_hand(rule_sets: dict[str, Any]) -> None:
         rule_set = rule_sets[name]
         row = rule_set["shot"][rule_set["shots"].index(points)][0]
         by_hand = [0.5 * rate if d == points else rate if d < points else 0.0 for d in DEFICITS]
-        assert row == [round(10_000 * chance) for chance in by_hand]
+        assert row == [round(100_000 * chance) for chance in by_hand]
 
     four = rule_sets["B"]["shot"][2][0][3]  # trailing by 4
-    assert four == round(10_000 * MAKE_RATES["four"]["p3_end"] / 2) == 860
+    assert four == round(100_000 * MAKE_RATES["four"]["p3_end"] / 2) == 8596
     for name in IDS:
         assert rule_sets[name]["wait"][0] == [0] * len(DEFICITS)
         for points in rule_sets[name]["shots"][1:]:
@@ -236,7 +237,7 @@ def test_a_last_shot_by_hand(rule_sets: dict[str, Any]) -> None:
 
     # A two that ties: a make, or a shooting foul and two free throws.
     tie = (1 - RATES["s2"]) * RATES["p2_end"] + RATES["s2"] * RATES["ft"] ** 2
-    assert rule_sets["A"]["shot"][0][0][1] == round(10_000 * tie / 2)
+    assert rule_sets["A"]["shot"][0][0][1] == round(100_000 * tie / 2)
 
 
 @pytest.mark.parametrize("name", IDS)
@@ -246,8 +247,11 @@ def test_every_value_follows_from_the_second_after_it(rule_sets: dict[str, Any],
     d = np.array(DEFICITS)
 
     def close(row: list[int], chance: NDArray[np.float64]) -> None:
-        # Half a unit of rounding, and a little for the rounded rates of the numbers file.
-        assert np.abs(np.array(row) - 10_000 * chance).max() <= 0.501
+        # Half a unit of rounding, or a whole one for a value moved off a tie, which then ends in
+        # 49, and a little for the rounded rates of the numbers file.
+        stored = np.array(row)
+        limit = np.where(stored % 100 == 49, 1.002, 0.502)
+        assert np.all(np.abs(stored - 100_000 * chance) <= limit)
 
     for i, t in enumerate(SECONDS):
         close(rule_set["win"][i], solution.win_chance(t, -d))
@@ -262,6 +266,33 @@ def test_every_value_follows_from_the_second_after_it(rule_sets: dict[str, Any],
             own = solution.win_chance(t - 1, -d, shot_clock=14)
             missed = RATES["r3"] * own + (1 - RATES["r3"]) * lost
             close(rule_set["shot"][j][i], rate * made + (1 - rate) * missed)
+
+
+@pytest.mark.parametrize("name", IDS)
+def test_one_decimal_is_the_same_from_the_file_and_the_solver(
+    rule_sets: dict[str, Any], name: str
+) -> None:
+    """Rounding a stored value to a tenth of a percentage point, halves up, is not a second one."""
+    solution, rule_set = _solve(name), rule_sets[name]
+    margin = [20 - d for d in DEFICITS]
+    for i, t in enumerate(SECONDS):
+        exact = [solution.win[t, 24, margin], solution.wait_value[t, 24, margin]]
+        exact += [solution.shot_value[t, 0, j, margin] for j in range(len(rule_set["shots"]))]
+        rows = [rule_set["win"][i], rule_set["wait"][i], *(grid[i] for grid in rule_set["shot"])]
+        for row, chances in zip(rows, exact, strict=True):
+            tenths = [math.floor(1000 * float(chance) + 0.5) for chance in chances]
+            assert [(value + 50) // 100 for value in row] == tenths
+
+
+def test_a_value_lifted_onto_a_tie_is_stored_below_it(export: ModuleType) -> None:
+    # 8.3499% is 8.3% to one decimal, but 8.350 is 8.4. 8.3501% and 8.3504% are 8.4% either way.
+    percent = [8.3499, 8.3501, 8.3504, 8.3494, 8.3456, 0.0, 100.0, 0.0499]
+    chances = np.array(percent) / 100
+    stored = [8349, 8350, 8350, 8349, 8346, 0, 100_000, 49]
+    assert export.thousandths(chances).tolist() == stored
+    export.check_tenths(np.array(stored), chances, "B/win")
+    with pytest.raises(SystemExit, match="CHECK FAILED.*B/win: 2 values"):
+        export.check_tenths(np.rint(100_000 * chances).astype(int), chances, "B/win")
 
 
 # --- after the run --------------------------------------------------------------------------
@@ -359,7 +390,7 @@ def test_the_breakdown_of_a_shot_adds_up_to_its_win_chance(
         )
         assert row["total"] == pytest.approx(sum(row[key] for key in parts), abs=2.1e-4)
         stored = rule_sets[rule_set]["shot"][SHOTS[rule_set].index(shot)][23][3]
-        assert stored == round(100 * row["total"])
+        assert stored == round(1000 * row["total"])
 
         solution = _solve(rule_set)
         wrong = replace(solution, shot_value=solution.shot_value + 2e-9)
@@ -367,10 +398,25 @@ def test_the_breakdown_of_a_shot_adds_up_to_its_win_chance(
             export.shot_breakdown(wrong, shot)
 
 
+def test_the_seconds_in_which_the_four_is_best(table: dict[str, Any]) -> None:
+    counts = table["after_the_run"]["seconds_four_is_best"]
+    expected = [117, 117, 116, 116, 112, 116, 35, *[0] * 10]  # from a separate script
+    assert counts == {str(m): n for m, n in zip(range(-8, 9), expected, strict=True)}
+    solution = _solve("B")
+    for margin, n in counts.items():
+        i, best = int(margin) + 20, 0
+        for t in range(4, 121):
+            two, three, four = solution.shot_value[t, 0, :, i]
+            best += bool(four > max(two, three, solution.wait_value[t, 24, i]))
+        assert n == best
+
+
 def test_the_file_says_its_units_and_what_came_after_the_run(table: dict[str, Any]) -> None:
     about = table["_about"]
     for words in (
-        "hundredths of a percentage point",
+        "thousandths of a percentage point",
+        "one thousandth lower",
+        "the four is the best choice if every shot is open",
         "Only a trailing defense fouls on purpose",
         "24 s on the shot clock",
         "make rates of the five and the six are assumed",
