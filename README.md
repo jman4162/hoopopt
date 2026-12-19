@@ -4,6 +4,10 @@ hoopopt studies basketball scoring rules with public NBA shot data. The question
 if the court had a four-point line, how far out could it go, and what would five- and
 six-point shots do to the end of a close game?
 
+Two posts explain the work for readers: [part 1](https://john-hodge.com/blog/four-point-line-shot-data/)
+on the shot data, and [part 2](https://john-hodge.com/blog/four-point-line-late-game/) on where the
+line goes and what it changes late in a game. Part 2 includes a comeback explorer.
+
 Status: pre-release (0.1.0.dev0). The shot data, the line calibration and the late-game solver work
 today. The API will change.
 
@@ -119,9 +123,9 @@ and draws two figures into `runs/part2`. It takes about 10 minutes on a laptop.
 `part2_solver_numbers.json`, and draws two more figures into `runs/part2`. It takes about a minute.
 `experiments/multi_point/results/part2-solver.md` reports what it gave.
 `part2_export.py` needs no raw data: it solves the same rule sets from the numbers files, compares
-the win chances by seconds left, deficit and shot with `part2_explorer.json`, a compact table for a
-browser tool, and writes that file with `--update`; part of the file was computed after the solver's
-results were known.
+the win chances by seconds left, deficit and shot with `part2_explorer.json`, a compact table for
+part 2's comeback explorer, and writes that file with `--update`; part of the file was computed
+after the solver's results were known.
 
 ## Limitations
 
