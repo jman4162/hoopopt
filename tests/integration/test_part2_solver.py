@@ -800,21 +800,59 @@ def _raise_levels(value: Any) -> Any:
     return [_raise_levels(v) for v in value] if isinstance(value, list) else value
 
 
-def test_a_failed_test_prints_changes_and_no_win_chance(solver: ModuleType, done: Any) -> None:
+ENDINGS = ("2", "3", "4", "5", "6", "foul", "turnover", "none")
+
+
+def test_a_failed_test_prints_changes_and_no_level(solver: ModuleType, done: Any) -> None:
     texts, levels = {}, {}
     for passed in (False, True):
         numbers = _raise_levels(json.loads(done.text))
         numbers["real_game_test"]["passed"] = passed
+        endings = numbers["possession_endings"]
+        endings["shares"] = {  # 5,000% more of every ending in every rule set
+            name: {kind: 50 + shares.get(kind, 0) for kind in ENDINGS}
+            for name, shares in endings["shares"].items()
+        }
         texts[passed] = solver.describe(numbers)
         levels[passed] = re.findall(r"\b5\d{3}\.\d+", texts[passed])
-    # Main result under two foul rules, 36 rows of the table, and the short deficits that had games.
+    # Main result under two foul rules, 36 rows of the table, the short deficits that had games,
+    # and eight endings in eight rule sets.
     short = done.numbers["real_game_test"]["short_deficits"].values()
-    assert len(levels[True]) == 2 * (2 + 36 + sum(row["possessions"] > 0 for row in short))
+    assert len(levels[True]) == 2 * (2 + 36 + sum(row["possessions"] > 0 for row in short)) + 64
     assert levels[False] == []
     main = done.numbers["main_result"]["trailing"]["change_pct_points"]
     assert all(f"{main:+.2f}" in text for text in texts.values())
     assert "failed" in texts[False] and "changes between rule sets only" in texts[False]
     assert "passed" in texts[True] and "failed" not in texts[True]
+
+
+def test_a_failed_test_prints_how_each_ending_changes_from_today(
+    solver: ModuleType, done: Any
+) -> None:
+    numbers = json.loads(done.text)
+    shares = numbers["possession_endings"]["shares"]
+    sections = {}
+    for passed in (False, True):
+        numbers["real_game_test"]["passed"] = passed
+        (sections[passed],) = [
+            part for part in solver.describe(numbers).split("\n\n") if "first possession" in part
+        ]
+    heading, *lines = sections[False].splitlines()
+    assert "from A" in heading and "percentage points" in heading and "20000" in heading
+    assert "%" not in sections[False]
+    want = []
+    for name, of_set in shares.items():
+        if name == "A":
+            continue
+        changes = (f"{k} {100 * (v - shares['A'].get(k, 0)):+.1f}" for k, v in of_set.items())
+        want.append(f"  {name.replace('_', ' ')}: {', '.join(changes)}")
+    assert lines == want and len(want) == 7
+    assert sum(100 * (v - shares["A"].get(k, 0)) for k, v in shares["B"].items()) == (
+        pytest.approx(0, abs=1e-5)
+    )
+    for name, of_set in shares.items():  # after a pass, the levels
+        levels = ", ".join(f"{kind} {100 * share:.1f}%" for kind, share in of_set.items())
+        assert f"  {name.replace('_', ' ')}: {levels}" in sections[True].splitlines()
 
 
 # --- the main result, worked out again from the rates in the numbers file -------------------
@@ -1104,7 +1142,8 @@ def test_intervals_come_from_the_draws(done: Any) -> None:
         values["/main_result/worth_three/change_pct_points"].append(gain)
 
     ends: dict[str, dict[str, float]] = defaultdict(dict)
-    for path, value in _leaves({k: v for k, v in boot.items() if isinstance(v, dict)}):
+    of_values = ("rates", "moves", "main_result", "table")
+    for path, value in _leaves({k: boot[k] for k in of_values}):
         ends[path.rpartition("/")[0]][path.rpartition("/")[2]] = value
     assert len(ends) == 12 + 3 + 6 + 1 + 3 * 12 * 2
     assert set(values) <= set(ends)
@@ -1123,6 +1162,60 @@ def test_intervals_come_from_the_draws(done: Any) -> None:
     chosen = Counter((c.result.a2, c.result.a3) for c in tunings)
     assert {(r["a2"], r["a3"]): r["draws"] for r in boot["chosen_pairs"]} == chosen
     assert boot["n_draws"] == N_DRAWS == sum(r["draws"] for r in boot["chosen_pairs"])
+
+
+def _outside(numbers: Any) -> dict[str, int]:
+    """Rows of the table whose change from A to B lies outside its interval, by foul rule."""
+    count = dict.fromkeys(("trailing", "any"), 0)
+    for seconds, rows in numbers["table"].items():
+        for deficit, row in rows.items():
+            for foul in count:
+                ends = numbers["bootstrap"]["table"][seconds][deficit][foul]["change_pct_points"]
+                change = row[foul]["change_pct_points"]
+                count[foul] += change < ends["low"] or change > ends["high"]
+    return count
+
+
+def test_changes_outside_their_intervals_are_counted_and_named(
+    solver: ModuleType, done: Any
+) -> None:
+    numbers = json.loads(done.text)
+    boot = numbers["bootstrap"]
+    assert boot["table_rows_outside_interval"] == {"rows": 36, **_outside(numbers)}
+
+    for rows in boot["table"].values():  # every change inside its interval
+        for row in rows.values():
+            for ends in row.values():
+                value = ends["change_pct_points"]["estimate"]
+                ends["change_pct_points"] |= {"low": value - 1, "high": value + 1}
+    none = {"rows": 36, "trailing": 0, "any": 0}
+    assert solver.rows_outside_interval(boot["table"]) == none
+    for seconds, deficit, foul, end, side in (
+        ("24", "3", "trailing", "low", +1),  # the interval starts above the change
+        ("60", "4", "trailing", "high", -1),  # the interval ends below the change
+        ("120", "12", "any", "high", -1),
+        ("24", "1", "any", "low", 0),  # an end equal to the change still holds it
+        ("24", "2", "any", "high", 0),
+    ):
+        ends = boot["table"][seconds][deficit][foul]["change_pct_points"]
+        ends[end] = ends["estimate"] + side * 0.01
+    some = {"rows": 36, "trailing": 2, "any": 1}
+    assert solver.rows_outside_interval(boot["table"]) == some == {"rows": 36, **_outside(numbers)}
+    ends = boot["table"]["60"]["7"]["trailing"]["change_pct_points"]
+    ends["low"] = ends["estimate"] + 1e-10  # equal in the file, which has eight decimals
+    assert solver.rows_outside_interval(boot["table"]) == some
+
+    for passed in (False, True):
+        numbers["real_game_test"]["passed"] = passed
+        for count, named in ((none, []), (some, ["2 of 36", "1 of 36"])):
+            boot["table_rows_outside_interval"] = count
+            found = re.findall(r"^.*outside its interval.*$", solver.describe(numbers), re.M)
+            assert [part for line in found for part in re.findall(r"\d+ of \d+", line)] == named
+        for count in ({**none, "any": 4}, {**none, "trailing": 4}):  # one rule is enough
+            boot["table_rows_outside_interval"] = count
+            text = solver.describe(numbers)
+            assert f"{count['trailing']} of 36 rows when a trailing defense fouls" in text
+            assert f"{count['any']} of 36 when any defense may" in text
 
 
 # --- stops ----------------------------------------------------------------------------------
@@ -1491,12 +1584,16 @@ def test_fewer_draws_skip_the_intervals_and_say_so(
     pinned, fewer = tmp_path / "numbers.json", ("--n-draws", "2")
     pinned.write_text(done.text)
     with setup(files, pinned) as patch:
-        patch.setattr(solver, "render", lambda *args: None)  # two draws can miss the curve
         calls = _spy(solver, patch)
         printed = _run(solver, files, tmp_path / "out", *fewer)
         (results,) = [c.result for c in calls if c.name == "run_all"]
         patch.setattr(solver, "run_all", lambda *args: results)
         assert "skipped the pinned intervals" in printed and "2 draws" in printed
+        # Two draws miss some of the changes. The text says so and the figure shows them.
+        count = _outside(results.numbers)
+        assert count["trailing"] > 0
+        assert f"outside its interval in {count['trailing']} of 36 rows" in printed
+        assert "comeback-gain.webp" in printed
         wrong = json.loads(done.text)
         wrong["tuning"]["log_loss"][3]["log_loss"] += 0.001
         pinned.write_text(json.dumps(wrong))
@@ -1526,11 +1623,11 @@ def test_results_print_only_after_they_are_saved_or_checked(
         assert _only_progress(printed.getvalue()) and not (tmp_path / "none").exists()
 
         def fail(*args: Any) -> None:
-            raise ValueError("the band misses its curve")
+            raise ValueError("a figure failed")
 
         patch.setattr(solver, "render", fail)
         pinned.unlink()
-        with pytest.raises(ValueError, match="misses its curve"):
+        with pytest.raises(ValueError, match="a figure failed"):
             _run(solver, files, tmp_path / "out", "--update-numbers")
         assert pinned.read_text() == done.text  # saved before the figures
 

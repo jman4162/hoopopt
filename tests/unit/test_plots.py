@@ -1156,6 +1156,20 @@ NEGATIVE = {
     60: _gain_band(_gain(-1.5, 7, 3, 0.2), 0.4),
     120: _gain_band(_gain(1.0, 9, 3, -0.6), 0.4),
 }
+# Bands that miss their curves, which a percentile interval is free to do.
+ABOVE_ITS_BAND = replace(ORDINARY[24], low=0.5 * ORDINARY[24].low, high=0.7 * ORDINARY[24].high)
+BELOW_ITS_BAND = replace(ORDINARY[60], low=1.3 * ORDINARY[60].high, high=1.6 * ORDINARY[60].high)
+IN_AND_OUT = replace(  # inside at deficits 1 to 4, above its band at 5 to 8 and below it after that
+    ORDINARY[120],
+    low=ORDINARY[120].center + np.repeat([-0.4, -0.9, 0.3], 4),
+    high=ORDINARY[120].center + np.repeat([0.4, -0.3, 0.9], 4),
+)
+MISSED = {
+    "above-its-band": {**ORDINARY, 24: ABOVE_ITS_BAND},
+    "below-its-band": {**ORDINARY, 60: BELOW_ITS_BAND},
+    "in-and-out": {**ORDINARY, 120: IN_AND_OUT},
+    "every-band-missed": {24: ABOVE_ITS_BAND, 60: BELOW_ITS_BAND, 120: IN_AND_OUT},
+}
 ORDINARY_ANY = {24: _gain(2.6, 4, 1.7), 60: _gain(2.3, 6, 2.7), 120: _gain(1.7, 8, 3.9)}
 
 GAIN_CASES: dict[str, Callable[[], Figure]] = {
@@ -1185,6 +1199,10 @@ GAIN_CASES: dict[str, Callable[[], Figure]] = {
         {**ORDINARY, 12: _gain_band(_gain(5.5, 3.5, 1.2), 0.5)},
         also={**ORDINARY_ANY, 12: _gain(3.5, 3.5, 1.2)},
     ),
+    **{
+        case: lambda gains=gains: comeback_gain_figure(DEFICIT, gains, also=ORDINARY_ANY)
+        for case, gains in MISSED.items()
+    },
 }
 
 
@@ -1253,7 +1271,7 @@ def test_gain_curves_can_be_told_apart_in_grayscale() -> None:
 
 
 def test_gain_bands_cover_low_to_high_in_the_order_of_the_keys() -> None:
-    for gains in (ORDINARY, dict(reversed(ORDINARY.items()))):
+    for gains in (ORDINARY, dict(reversed(ORDINARY.items())), *MISSED.values()):
         fig = comeback_gain_figure(DEFICIT, gains)
         bands = _shading(fig)
         curves = list(_solid_curves(fig).values())
@@ -1266,7 +1284,7 @@ def test_gain_bands_cover_low_to_high_in_the_order_of_the_keys() -> None:
                 assert {tuple(np.round(v, 9)) for v in np.column_stack([DEFICIT, edge])} <= corners
 
 
-@pytest.mark.parametrize("case", ["ordinary", "no-dashes", "one-curve", "four-curves"])
+@pytest.mark.parametrize("case", ["ordinary", "no-dashes", "one-curve", "four-curves", *MISSED])
 def test_each_gain_curve_is_named_beside_it_by_its_seconds(case: str) -> None:
     fig = GAIN_CASES[case]()
     fig.draw_without_rendering()
@@ -1437,11 +1455,24 @@ def _bad_gains() -> list[Any]:
             {24: CurveBand("x", c[1:], ok.low, ok.high)}, None, "gains.24.*as deficit", id="short"
         ),
         pytest.param({24: CurveBand("x", _with_nan(c), ok.low, ok.high)}, None, "24.*NaN", id="n"),
+        pytest.param({24: CurveBand("x", c, ok.low[1:], ok.high)}, None, "24.*as def", id="low"),
+        pytest.param({24: CurveBand("x", c, ok.low, ok.high[1:])}, None, "24.*as def", id="high"),
+        pytest.param({24: CurveBand("x", c, _with_nan(ok.low), ok.high)}, None, "24.*NaN", id="nl"),
         pytest.param(
-            {60: ok, 24: CurveBand("x", c, c + 0.1, c + 0.2)}, None, "gains.24.*low <=", id="above"
+            {24: CurveBand("x", c, ok.low, _with(ok.high, 3, np.inf))}, None, "24.*inf", id="inf"
         ),
         pytest.param(
-            {60: ok, 24: CurveBand("x", c, c - 0.2, c - 0.1)}, None, "gains.24.*low <=", id="below"
+            {24: CurveBand("x", c, _with(ok.low, 3, -np.inf), ok.high)}, None, "24.*inf", id="-inf"
+        ),
+        # One entry upside down, with the curve above, below and between its ends.
+        *(
+            pytest.param(
+                {60: ok, 24: CurveBand("x", c, _with(c, 3, c[3] + a), _with(c, 3, c[3] + b))},
+                None,
+                "gains.24.*low <= high at",
+                id=f"crossed-{where}",
+            )
+            for where, a, b in (("under", -0.1, -0.2), ("over", 0.2, 0.1), ("around", 0.1, -0.1))
         ),
         pytest.param({24: ok}, {24: c[1:]}, "also.24.*as deficit", id="short-also"),
         pytest.param({24: ok}, {24: _with_nan(c)}, "also.24.*NaN", id="nan-also"),

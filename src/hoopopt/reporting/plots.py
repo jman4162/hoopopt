@@ -439,7 +439,8 @@ _REQUIRED_STYLES = (("vermillion", "--"), ("ink", "-"), ("green", "-."))
 class CurveBand:
     """A curve with an interval around it, one entry per x value, and the name shown on it.
 
-    ``low <= center <= high`` must hold at every entry; the figures check it.
+    ``low <= center <= high`` must hold at every entry, and the figures check it. In
+    :func:`comeback_gain_figure` only ``low <= high`` must hold, and the band may miss the curve.
     ``center``, ``low`` and ``high`` share a unit: expected points per attempt for
     :func:`line_value_figure`, make probability (0 to 1) for :func:`accuracy_margin_figure`,
     percentage points of win chance for :func:`comeback_gain_figure`, which names its curves
@@ -685,11 +686,17 @@ def _check_lengths(
             raise ValueError(f"{name} contains NaN or infinite values")
 
 
-def _check_curve(x: NDArray[np.float64], curve: CurveBand, x_name: str = "radii_ft") -> None:
+def _check_curve(
+    x: NDArray[np.float64], curve: CurveBand, x_name: str = "radii_ft", *, may_miss: bool = False
+) -> None:
+    """Raise unless the band is in order and, without ``may_miss``, holds the curve everywhere."""
     parts = {"center": curve.center, "low": curve.low, "high": curve.high}
     _check_lengths(x, {f"{part} of {curve.label!r}": v for part, v in parts.items()}, x_name)
     low, center, high = (np.asarray(v) for v in (curve.low, curve.center, curve.high))
-    if np.any(low > center) or np.any(center > high):
+    if may_miss:
+        if np.any(low > high):
+            raise ValueError(f"{curve.label!r} must have low <= high at every entry of {x_name}")
+    elif np.any(low > center) or np.any(center > high):
         raise ValueError(
             f"{curve.label!r} must have low <= center <= high at every entry of {x_name}"
         )
@@ -1072,10 +1079,14 @@ def comeback_gain_figure(
     Labels are placed for the size and margins of the returned figure, so do not resize it or
     lay it out again. Saving it at another dpi is fine.
 
+    A band may miss its curve, and both are drawn as given. A percentile interval over resamples
+    need not hold the full-data value, above all where most resamples tune to another pair of look
+    rates than the full data does.
+
     The figure does not say what the bands cover or which change it shows, so the caption has to.
     Raises ``ValueError`` for deficits that are not increasing whole numbers from 1, no curves or
-    more than four, a key of ``also`` that ``gains`` lacks, and a curve whose length differs from
-    ``deficit``, that holds NaN or infinite values or that leaves its band.
+    more than four, a key of ``also`` that ``gains`` lacks, a curve or band whose length differs
+    from ``deficit`` or that holds NaN or infinite values, and a band with ``low`` above ``high``.
     """
     x = np.asarray(deficit, dtype=np.float64)
     _check_lengths(x, {}, "deficit")
@@ -1084,7 +1095,7 @@ def comeback_gain_figure(
     if not 1 <= len(gains) <= len(_GAIN_STYLES):
         raise ValueError(f"gains must hold 1 to {len(_GAIN_STYLES)} curves")
     for seconds, curve in gains.items():
-        _check_curve(x, replace(curve, label=f"gains[{seconds}]"), "deficit")
+        _check_curve(x, replace(curve, label=f"gains[{seconds}]"), "deficit", may_miss=True)
     dashed = {} if also is None else also
     _check_lengths(x, {f"also[{seconds}]": v for seconds, v in dashed.items()}, "deficit")
     unknown = [seconds for seconds in dashed if seconds not in gains]

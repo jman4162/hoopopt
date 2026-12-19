@@ -32,11 +32,13 @@ Units: win chances are probabilities in the code. In the numbers file a key that
 holds percentage points, and make rates, shares and looks per second are probabilities. h is in
 turnovers per second and k in seconds. Deficits are points behind. "bootstrap" holds everything that
 depends on the draws: each interval is a 95% percentile interval, and its "estimate" repeats the
-full-data value from the section of the same name.
+full-data value from the section of the same name. An interval need not hold its estimate, because
+many draws can tune to another pair of look rates. "table_rows_outside_interval" counts the rows of
+the table where the change from A to B lies outside, and the printed text repeats any such count.
 
 Figures: solver-check.webp shows predicted and actual win shares of 2024-25 by margin and time.
 comeback-gain.webp shows the change from A to B by deficit, with its interval as the band and the
-"any" run as dashes. Neither says whether the solver passed.
+"any" run as dashes. A band can miss its curve. Neither figure says whether the solver passed.
 
 Run from the repo root, after fetch_data.py has filled data/raw:
 
@@ -807,6 +809,20 @@ def nested_intervals(full: Numbers, draws: Sequence[Numbers]) -> Numbers:
     }
 
 
+def rows_outside_interval(table: Numbers) -> Numbers:
+    """How many rows of the bootstrap's table have an estimate outside its interval, by foul rule.
+
+    Values are rounded as in the numbers file first, so the file gives the same counts.
+    """
+    rows = [row for of_deficit in plain(table).values() for row in of_deficit.values()]
+
+    def outside(foul: str) -> int:
+        ends = [row[foul]["change_pct_points"] for row in rows]
+        return sum(not e["low"] <= e["estimate"] <= e["high"] for e in ends)
+
+    return {"rows": len(rows), **{foul: outside(foul) for foul in FOUL_RULES}}
+
+
 def draw_weights(n_games: int, n_draws: int) -> NDArray[np.int64]:
     """How often each draw of ``bootstrap_calibration`` picks each game: (n_draws, n_games).
 
@@ -896,13 +912,15 @@ def bootstrap(
         own, _ = measure(sample, fit, fitted.player_ids, deep, deep_look_multiple, weights[draw])
         values.append(with_intervals(own))
         pairs.append((own.a2, own.a3))
+    intervals = nested_intervals(with_intervals(x), values)
     return {
         "n_draws": n_draws,
         "refitted_draws": refitted,
         "chosen_pairs": [
             {"a2": a2, "a3": a3, "draws": n} for (a2, a3), n in sorted(Counter(pairs).items())
         ],
-        **nested_intervals(with_intervals(x), values),
+        "table_rows_outside_interval": rows_outside_interval(intervals["table"]),
+        **intervals,
     }
 
 
@@ -1089,7 +1107,8 @@ def _describe_test(test: Numbers) -> list[str]:
 def describe(numbers: Numbers) -> str:
     """The results in words and tables, for reading in a terminal.
 
-    If the solver failed the test on real games, only changes between rule sets are given.
+    If the solver failed the test on real games, only changes between rule sets are given. Those of
+    the possession endings are from A, so a shot that A lacks changes by its whole share.
     """
     passed = numbers["real_game_test"]["passed"]
     boot, main, state = numbers["bootstrap"], numbers["main_result"], numbers["settings"]
@@ -1146,6 +1165,13 @@ def describe(numbers: Numbers) -> str:
         out.append(f"  over all 25 pairs, {foul} defense fouls: {lowest} to {highest}")
 
     out.append("\nChange from A to B by seconds left and deficit: trailing defense fouls, any may")
+    missed = boot["table_rows_outside_interval"]
+    if missed["trailing"] or missed["any"]:
+        out.append(
+            f"  The change lies outside its interval in {missed['trailing']} of {missed['rows']} "
+            f"rows when a trailing defense fouls and {missed['any']} of {missed['rows']} when any "
+            "defense may."
+        )
     for seconds, rows in numbers["table"].items():
         for deficit, row in rows.items():
             both = (
@@ -1167,13 +1193,24 @@ def describe(numbers: Numbers) -> str:
             )
             out.append(f"  {seconds:>3} {deficit:>2}  {'  '.join(cells)}")
     endings = numbers["possession_endings"]
-    out.append(
-        f"\nHow the first possession ends from the main state, % of {endings['simulated_games']} "
-        "simulated games"
-    )
-    for name, shares in endings["shares"].items():
-        of = ", ".join(f"{kind} {100 * share:.1f}%" for kind, share in shares.items())
-        out.append(f"  {name.replace('_', ' ')}: {of}")
+    shares, games = endings["shares"], f"{endings['simulated_games']} simulated games"
+    if passed:
+        out.append(f"\nHow the first possession ends from the main state, % of {games}")
+        for name, of_set in shares.items():
+            cells = (f"{kind} {100 * share:.1f}%" for kind, share in of_set.items())
+            out.append(f"  {name.replace('_', ' ')}: {', '.join(cells)}")
+    else:
+        out.append(
+            "\nChange from A in how the first possession ends from the main state, in percentage "
+            f"points ({games})"
+        )
+        for name, of_set in shares.items():
+            if name != "A":
+                cells = (
+                    f"{kind} {100 * (share - shares['A'].get(kind, 0)):+.1f}"
+                    for kind, share in of_set.items()
+                )
+                out.append(f"  {name.replace('_', ' ')}: {', '.join(cells)}")
     if passed:
         out.append("\nWin chances under A and B, trailing defense fouls")
         for seconds, rows in numbers["table"].items():
@@ -1186,7 +1223,7 @@ def describe(numbers: Numbers) -> str:
 
 
 def render(out_dir: Path, results: Results) -> None:
-    """Draw both figures. A band that misses its curve raises."""
+    """Draw both figures from the numbers as they are in the file."""
     table, boot = results.numbers["table"], results.numbers["bootstrap"]["table"]
 
     def column(seconds: int, foul: str, end: str | None = None) -> NDArray[np.float64]:
